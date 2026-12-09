@@ -2,9 +2,9 @@
 
 **填入节点，DNS、IPv6 与分流按最佳实践配好。**
 
-**在线使用：<https://sing-box-confgen.riverleaf.dev>**
+**在线使用：<https://akaagiao1.github.io/singbox-confgen/>**
 
-[![CI](https://github.com/riverscn/singbox-confgen/actions/workflows/ci.yml/badge.svg)](https://github.com/riverscn/singbox-confgen/actions/workflows/ci.yml)
+[![CI](https://github.com/akaagiao1/singbox-confgen/actions/workflows/ci.yml/badge.svg)](https://github.com/akaagiao1/singbox-confgen/actions/workflows/ci.yml)
 ![sing-box 1.14+](https://img.shields.io/badge/sing--box-1.14%2B-blue)
 ![纯前端](https://img.shields.io/badge/运行-纯浏览器-green)
 
@@ -49,7 +49,7 @@
 用 [skills CLI](https://www.skills.sh/docs/cli) 安装（需要 Node.js）：
 
 ```bash
-npx skills add riverscn/singbox-confgen
+npx skills add akaagiao1/singbox-confgen
 ```
 
 按提示选择你用的助手。常用选项：
@@ -64,7 +64,7 @@ npx skills add riverscn/singbox-confgen
 例如不经询问、全局装给 Claude Code：
 
 ```bash
-npx skills add riverscn/singbox-confgen --skill sing-box-best-practice -g -a claude-code -y
+npx skills add akaagiao1/singbox-confgen --skill sing-box-best-practice -g -a claude-code -y
 ```
 
 之后用 `npx skills update` 更新。装好后，把下载的 `config.json` 交给助手，直接说要什么，例如“加一个 SOCKS 入站，让局域网里的其他设备也能用”，或者“这个网站在 Non-CN 模式下为什么走了代理？”。能在网页里做的改动，助手会建议你回网页改，因为下次从网页下载会覆盖手改的内容。

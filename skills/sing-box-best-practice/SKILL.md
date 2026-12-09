@@ -5,7 +5,7 @@ description: Modify a sing-box config.json made by singbox-confgen (the "sing-bo
 
 # sing-box 最佳实践配置的修改
 
-用户手里的 `config.json` 多半出自 [sing-box 配置生成器](https://github.com/riverscn/singbox-confgen)。这份配置的 DNS、IPv6 和分流规则相互依赖（规则顺序、`evaluate`/`respond` 的配合、IPv6 拒绝规则的排除项），随手改一条可能悄悄出错，而不会报错。本 skill 说明它的结构、不能破坏的约束，以及常见修改的正确做法。
+用户手里的 `config.json` 多半出自 [sing-box 配置生成器](https://github.com/akaagiao1/singbox-confgen)。这份配置的 DNS、IPv6 和分流规则相互依赖（规则顺序、`evaluate`/`respond` 的配合、IPv6 拒绝规则的排除项），随手改一条可能悄悄出错，而不会报错。本 skill 说明它的结构、不能破坏的约束，以及常见修改的正确做法。
 
 ## 先做这三件事
 
@@ -45,7 +45,7 @@ description: Modify a sing-box config.json made by singbox-confgen (the "sing-bo
 
 ## 设计原则（修改时不能破坏）
 
-完整理由见 [DESIGN.md](https://github.com/riverscn/singbox-confgen/blob/main/DESIGN.md)。
+完整理由见 [DESIGN.md](https://github.com/akaagiao1/singbox-confgen/blob/main/DESIGN.md)。
 
 1. **一个出口 `proxy`。** 走代理的流量、远程 DNS（`remote` 的 `detour`）、规则集下载（`rule-set-download`）都经过 `proxy`。新的代理组或节点要放进 `proxy`（或它的成员组）里，而不是绕开它另设出口；否则换节点时 DNS 和下载不会跟着换。
 2. **直连用本地 DNS，走代理用远程 DNS。** 不要加入国内 DoH（阿里、腾讯等）：国内没有不经代理就干净的 DNS，换了只是多一个依赖。
@@ -135,8 +135,8 @@ description: Modify a sing-box config.json made by singbox-confgen (the "sing-bo
 
 需要确切的生成逻辑时，读本项目源码：
 
-- [DESIGN.md](https://github.com/riverscn/singbox-confgen/blob/main/DESIGN.md)：每条策略的理由和实测结论，包括已知局限。
-- [src/generate.ts](https://github.com/riverscn/singbox-confgen/blob/main/src/generate.ts)：生成逻辑。`dnsRules`、`routeRules`、`ruleSets`、`outbounds` 分别对应上面的各部分，注释说明了每条规则的意图。
-- [test/dnswalk.ts](https://github.com/riverscn/singbox-confgen/blob/main/test/dnswalk.ts)：按“模式 × 查询类型 × 域名类别”推演 DNS 结果，可用来理解规则的实际效果。
+- [DESIGN.md](https://github.com/akaagiao1/singbox-confgen/blob/main/DESIGN.md)：每条策略的理由和实测结论，包括已知局限。
+- [src/generate.ts](https://github.com/akaagiao1/singbox-confgen/blob/main/src/generate.ts)：生成逻辑。`dnsRules`、`routeRules`、`ruleSets`、`outbounds` 分别对应上面的各部分，注释说明了每条规则的意图。
+- [test/dnswalk.ts](https://github.com/akaagiao1/singbox-confgen/blob/main/test/dnswalk.ts)：按“模式 × 查询类型 × 域名类别”推演 DNS 结果，可用来理解规则的实际效果。
 
 源码对应生成器的最新版本。用户的配置是旧版本生成的时，以用户手里的配置为准。
