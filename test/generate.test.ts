@@ -1255,6 +1255,23 @@ describe("nodes", () => {
     const msgs = validate(withNodes(newNode({ tag: "a", inGroups: false }))).map((i) => i.message);
     expect(msgs).toContain("至少要有一个节点加入默认代理组");
   });
+
+  it("supports sing-box 1.15 masque-client endpoints and tailcat outbounds", () => {
+    const masque = TEMPLATES.find((t) => t.id === "masque-client")!;
+    const tailcat = TEMPLATES.find((t) => t.id === "tailcat")!;
+    const cfg = gen(
+      withNodes(
+        newNode({ tag: "mq", body: masque.body }),
+        newNode({ tag: "tc", body: tailcat.body }),
+      ),
+    );
+    expect(cfg.endpoints.map((e: any) => e.tag)).toEqual(["mq"]);
+    expect(cfg.outbounds.map((o: any) => o.tag)).toEqual(["proxy", "auto", "tc", "direct"]);
+    const badTailcat = validate(
+      withNodes(newNode({ tag: "tc", body: '{"type":"tailcat","server_public_key":"k","server_disco_key":"d"}' })),
+    ).map((i) => i.message);
+    expect(badTailcat).toContain("节点「tc」：tailcat 需要填写 derp_region 或 derp_servers");
+  });
 });
 
 describe("validate", () => {

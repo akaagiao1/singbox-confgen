@@ -52,7 +52,7 @@ describe("importing an existing sing-box config", () => {
     expect(home.asProxy).toBe(false);
   });
 
-  it.each(["full-apple", "combo-ss-shadowtls"])("round-trips nodes, groups and Tailscale through a generated config (%s)", (name) => {
+  it.each(["full-apple", "combo-ss-shadowtls", "full-1.15"])("round-trips nodes, groups and Tailscale through a generated config (%s)", (name) => {
     const profile = sample(name);
     const config = generateConfig(profile) as any;
     const imported = importSingBoxConfig(JSON.stringify(config));

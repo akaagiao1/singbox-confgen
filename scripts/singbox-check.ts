@@ -13,6 +13,9 @@ if (!binary) {
   process.exit(2);
 }
 
+const versionOut = spawnSync(binary, ["version"], { encoding: "utf8" });
+const minor = Number(/sing-box version 1\.(\d+)/.exec(`${versionOut.stdout}${versionOut.stderr}`)?.[1] ?? 14);
+
 const skip: Record<string, string> = {
   // The default profile keeps template placeholders empty on purpose; the schema test covers it.
   default: "template placeholders",
@@ -23,9 +26,10 @@ const skip: Record<string, string> = {
 const dir = mkdtempSync(join(tmpdir(), "singbox-check-"));
 let failed = 0;
 try {
-  for (const { name, profile } of sampleProfiles()) {
-    if (skip[name]) {
-      console.log(`SKIP  ${name} (${skip[name]})`);
+  for (const { name, profile, minVersion } of sampleProfiles()) {
+    const reason = skip[name] ?? (minVersion === "1.15" && minor < 15 ? "needs sing-box 1.15+" : undefined);
+    if (reason) {
+      console.log(`SKIP  ${name} (${reason})`);
       continue;
     }
     const file = join(dir, `${name}.json`);

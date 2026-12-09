@@ -382,8 +382,8 @@ const TEMPLATE_OPTIONS = TEMPLATES.map((t) => ({ value: t.id, label: t.label }))
 /** Templates in the picker, most used first. */
 const TEMPLATE_GROUPS: { label: string; ids: string[] }[] = [
   { label: "常用", ids: ["hysteria2", "vless-reality", "vless-vision", "trojan", "shadowsocks", "tuic", "anytls", "vmess-ws"] },
-  { label: "其他协议", ids: ["shadowtls", "hysteria", "naive", "snell", "socks", "http", "ssh", "tor"] },
-  { label: "VPN（端点）", ids: ["wireguard", "openconnect", "openvpn-client"] },
+  { label: "其他协议", ids: ["shadowtls", "hysteria", "naive", "snell", "socks", "http", "ssh", "tor", "tailcat"] },
+  { label: "VPN（端点）", ids: ["wireguard", "openconnect", "openvpn-client", "masque-client"] },
 ];
 
 function AddNode(props: { usedTags: string[]; onAdd: (n: ProxyNode) => void }) {

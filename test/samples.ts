@@ -16,6 +16,8 @@ const DUMMY: Record<string, string> = {
   auth_str: "dummy",
   username: "user",
   private_key: "YNXtAzepDqRv9H52osJVDQnznT5AM11eCK3ESpwSt04=",
+  server_public_key: "nAnuVRj/PQ4Rq5u3wK04XKo3ctzNyToBixfAaixCpRU=",
+  server_disco_key: "Hu5SUEdBVlqYlOZKE6LJOypxgtxMvxS1OT3VO/E0RWo=",
   short_id: "0123456789abcdef",
 };
 
@@ -38,10 +40,10 @@ export function filledBody(templateId: string, extra: object = {}): string {
   return JSON.stringify({ ...o, ...extra });
 }
 
-/** Everything switched on: all templates (but Tor), two tailnets, both lists, ECS, optional rules. */
+/** Everything switched on: all 1.14 templates (but Tor), two tailnets, both lists, ECS, optional rules. */
 function fullProfile(): Profile {
   const p = blueprintProfile();
-  p.nodes = TEMPLATES.filter((t) => t.id !== "tor").map((t, i) => newNode({ tag: `${t.tagPrefix}-${i}`, body: filledBody(t.id) }));
+  p.nodes = TEMPLATES.filter((t) => t.id !== "tor" && !t.minVersion).map((t, i) => newNode({ tag: `${t.tagPrefix}-${i}`, body: filledBody(t.id) }));
   Object.assign(p.settings, {
     steam: true,
     blockIcloudQuic: true,
@@ -93,12 +95,45 @@ function fullProfile(): Profile {
   return p;
 }
 
-export function sampleProfiles(): { name: string; profile: Profile }[] {
-  const samples: { name: string; profile: Profile }[] = [{ name: "default", profile: blueprintProfile() }];
+export interface SampleProfile {
+  name: string;
+  profile: Profile;
+  minVersion?: "1.15";
+}
+
+export function sampleProfiles(): SampleProfile[] {
+  const samples: SampleProfile[] = [{ name: "default", profile: blueprintProfile() }];
   for (const t of TEMPLATES) {
     const p = blueprintProfile();
     p.nodes = [newNode({ tag: t.tagPrefix, body: filledBody(t.id) })];
-    samples.push({ name: `tpl-${t.id}`, profile: p });
+    samples.push({ name: `tpl-${t.id}`, profile: p, ...(t.minVersion ? { minVersion: t.minVersion } : {}) });
+  }
+  {
+    // 1.15-specific features: MASQUE client, Tailcat, HTTP/3 proxy, on_demand endpoints, certificate_sha256.
+    const p = fullProfile();
+    const firstEndpoint = p.nodes.findIndex((n) => n.tag.startsWith("wg-"));
+    p.nodes.splice(
+      firstEndpoint,
+      0,
+      newNode({ tag: "tailcat-1", body: filledBody("tailcat") }),
+      newNode({
+        tag: "http3-1",
+        body: JSON.stringify({
+          type: "http",
+          server: "proxy.example.org",
+          server_port: 443,
+          version: 3,
+          tls: {
+            enabled: true,
+            server_name: "proxy.example.org",
+            certificate_sha256: ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="],
+          },
+        }),
+      }),
+    );
+    p.nodes.push(newNode({ tag: "masque-1", body: filledBody("masque-client", { on_demand: true }) }));
+    p.settings.tailnets[0].endpoint = '{"state_directory":"ts-home","hostname":"a","accept_routes":true,"on_demand":true}';
+    samples.push({ name: "full-1.15", profile: p, minVersion: "1.15" });
   }
   {
     // ShadowTLS is meant to be chained: Shadowsocks with detour to it.

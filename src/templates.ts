@@ -1,4 +1,4 @@
-// Node templates for every proxy protocol sing-box 1.14 offers as an outbound or endpoint.
+// Node templates for every proxy protocol sing-box 1.14 / 1.15 offers as an outbound or endpoint.
 // Bodies are JSON with comments; the generator fills in `tag`. Field names follow
 // https://sing-box.sagernet.org/configuration/outbound/ and /endpoint/.
 
@@ -8,10 +8,12 @@ export interface NodeTemplate {
   /** Suggested tag prefix for new nodes. */
   tagPrefix: string;
   body: string;
+  /** Minimum sing-box minor version when newer than 1.14. */
+  minVersion?: "1.15";
 }
 
 /** Types that are configured under `endpoints` rather than `outbounds`. */
-export const ENDPOINT_TYPES = ["wireguard", "openconnect", "openvpn-client"];
+export const ENDPOINT_TYPES = ["wireguard", "openconnect", "openvpn-client", "masque-client"];
 
 /** Every type accepted as a node. */
 export const NODE_TYPES = [
@@ -30,14 +32,15 @@ export const NODE_TYPES = [
   "http",
   "ssh",
   "tor",
+  "tailcat",
   ...ENDPOINT_TYPES,
 ];
 
 /** Types that need a top-level `server`. */
-export const NEEDS_SERVER = NODE_TYPES.filter((t) => !["tor", "wireguard", "openvpn-client"].includes(t));
+export const NEEDS_SERVER = NODE_TYPES.filter((t) => !["tor", "tailcat", "wireguard", "openvpn-client"].includes(t));
 
 /** Fields (at any depth) that must not be left empty, e.g. `tls.reality.public_key`. */
-export const SECRET_FIELDS = ["password", "uuid", "psk", "private_key", "public_key", "auth_str"];
+export const SECRET_FIELDS = ["password", "uuid", "psk", "private_key", "public_key", "server_public_key", "server_disco_key", "auth_str"];
 
 export const TEMPLATES: NodeTemplate[] = [
   {
@@ -289,7 +292,7 @@ export const TEMPLATES: NodeTemplate[] = [
   // 需要认证时：
   // "username": "",
   // "password": "",
-  // HTTPS 代理：
+  // HTTPS 代理（sing-box 1.15+ 默认使用 HTTP/2，可填 "version": 3 启用 HTTP/3 与 UDP）：
   // "tls": { "enabled": true, "server_name": "proxy.example.com" }
 }`,
   },
@@ -318,6 +321,24 @@ export const TEMPLATES: NodeTemplate[] = [
   "type": "tor",
   "executable_path": "/usr/bin/tor",
   "data_directory": "$HOME/.cache/tor"
+}`,
+  },
+  {
+    id: "tailcat",
+    label: "Tailcat（1.15+）",
+    tagPrefix: "tailcat",
+    minVersion: "1.15",
+    body: `{
+  // 需要 sing-box 1.15+：经 DERP 建立点对点 WireGuard 隧道，密钥可用 sing-box generate tailcat-keypair 生成
+  "type": "tailcat",
+  "server_public_key": "",
+  "server_disco_key": "",
+  // derp_servers 与 derp_region 二选一（使用 derp_region 时默认从 https://tailcat.dev/derpmap.json 拉取）
+  "derp_servers": ["derp.example.com"]
+  // "derp_region": 1,
+  // 服务端启用了 users 或 DERP 客户端校验时填写客户端私钥：
+  // "private_key": "",
+  // "pre_shared_key": ""
 }`,
   },
   {
@@ -369,6 +390,29 @@ export const TEMPLATES: NodeTemplate[] = [
   "password": "",
   "tls": {
     "certificate_path": "ca.crt"
+  }
+}`,
+  },
+  {
+    id: "masque-client",
+    label: "MASQUE（端点，1.15+）",
+    tagPrefix: "masque",
+    minVersion: "1.15",
+    body: `{
+  // 端点（需要 sing-box 1.15+）：MASQUE（RFC 9484 CONNECT-IP），生成器会把它放进 endpoints
+  "type": "masque-client",
+  "server": "server.example.com",
+  "server_port": 443,
+  // HTTP 版本：3（默认，HTTP/3 QUIC）、2（HTTP/2）、1（HTTP/1.1）
+  "version": 3,
+  // 需要认证时（可选）：
+  // "username": "",
+  // "password": "",
+  // 按需连接（sing-box 1.15+ 可选）：
+  // "on_demand": false,
+  "tls": {
+    "enabled": true,
+    "server_name": "server.example.com"
   }
 }`,
   },

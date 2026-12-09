@@ -22,7 +22,7 @@ description: Modify a sing-box config.json made by singbox-confgen (the "sing-bo
 
 | 网页里就能改 | 位置 |
 |---|---|
-| 节点（18 种协议）、是否加入默认代理组（`proxy`、`auto`） | 节点 |
+| 节点（20 种协议，含 1.15+ 的 MASQUE、Tailcat）、是否加入默认代理组（`proxy`、`auto`） | 节点 |
 | 代理组（手动选择 / 自动测速，可嵌套）、`proxy` 的默认选择 | 代理组 |
 | 默认模式；直连域名/IP；代理域名/IP；“域名/IP → proxy、auto、direct 或指定节点、代理组”的规则 | 分流 |
 | Tailscale：MagicDNS、默认 DNS、额外路由、作为代理出口、出口节点 | Tailscale |
@@ -53,8 +53,8 @@ description: Modify a sing-box config.json made by singbox-confgen (the "sing-bo
 4. **规则顺序有意义。** DNS 和路由规则都是第一条匹配的生效，顺序见下一节。插入新规则前先找准位置。
 5. **直连优先。** 同一域名或 IP 同时在直连和代理里时，直连生效；DNS 和路由两边都按这个优先级写。
 6. **局域网永远直连。** `ip_is_private`、`.local`/`.lan`/`.home.arpa` 等本地域名在任何模式下直连。
-7. **TUN 保留 IPv6 地址。** 不要删掉 `tun-in` 的 IPv6 地址，否则各平台行为会不一致，IPv6 流量可能绕过 sing-box。
-8. **平台专属选项要小心。** `auto_redirect` 只能用于 Linux，其他平台会报错无法加载。
+7. **TUN 保留 IPv6 地址，不写 `stack`。** 不要删掉 `tun-in` 的 IPv6 地址，否则各平台行为会不一致，IPv6 流量可能绕过 sing-box；也不要添加 `stack` 字段（sing-box 1.15 起已废弃，留空即使用原生协议栈）。
+8. **平台专属与 1.15 选项要小心。** `auto_redirect` 仅 Linux（及 1.15+ 带 root 的 Android）支持，其他平台会报错无法加载；`masque-client`、`tailcat`、端点 `on_demand`、HTTP 出站 `version`、`tls.certificate_sha256` 需要 1.15 及以上，不要误加到 1.14 配置里。
 
 ## 结构速查
 

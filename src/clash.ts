@@ -555,7 +555,7 @@ export function importClashConfig(input: string | Json): ImportResult {
   }
   if (skipped.length) notes.push(`不支持、已跳过：${shortList(skipped)}`);
   if (ignored.has("fingerprint")) {
-    notes.push(`sing-box 不能按证书指纹（fingerprint）校验，已忽略：${shortList([...ignored.get("fingerprint")!])}`);
+    notes.push(`Clash 的证书指纹（fingerprint）未自动转换（sing-box 1.14 不支持，1.15+ 可按需手动改为 tls.certificate_sha256），已忽略：${shortList([...ignored.get("fingerprint")!])}`);
   }
   if (ignored.has("plugin-opts.mux")) notes.push(`v2ray-plugin 的 mux 已忽略：${shortList([...ignored.get("plugin-opts.mux")!])}`);
 

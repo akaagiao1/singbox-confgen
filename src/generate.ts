@@ -1056,6 +1056,9 @@ export function validate(profile: Profile): Issue[] {
     if (n.tag) validNodeTags.add(n.tag);
     const o = object!;
     if (NEEDS_SERVER.includes(String(o.type)) && !o.server) err(at, "缺少 server");
+    if (o.type === "tailcat" && !o.derp_region && !(Array.isArray(o.derp_servers) && o.derp_servers.length)) {
+      err(at, "tailcat 需要填写 derp_region 或 derp_servers");
+    }
     if (typeof o.server === "string" && /(^|\.)example\.com$/.test(o.server)) warn(at, "server 还是模板里的示例地址");
     for (const path of emptySecretPaths(o)) warn(at, `${path} 为空，sing-box 可能无法加载`);
     const ssKeyError = shadowsocks2022KeyError(o);
