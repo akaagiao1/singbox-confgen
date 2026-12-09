@@ -45,4 +45,28 @@ describe("normalizeStore", () => {
     expect(empty.profiles).toHaveLength(1);
     expect(empty.profiles[0].profile.nodes.length).toBeGreaterThan(0);
   });
+
+  it("skips a single corrupted profile instead of discarding the rest, and sanitizes invalid fields", () => {
+    const store = normalizeStore({
+      activeId: "bad",
+      profiles: [
+        { id: "bad", name: "Broken", profile: null },
+        {
+          id: "ok",
+          name: "Good",
+          profile: {
+            nodes: [],
+            groups: [{ tag: "g", type: "urltest", tolerance: Number.NaN, members: ["a", 123] }],
+            settings: { directDomains: ["a.cn", 42], proxyRules: "not-an-array" },
+          },
+        },
+      ],
+    });
+    expect(store.profiles).toHaveLength(1);
+    expect(store.activeId).toBe("ok");
+    expect(store.profiles[0].profile.groups[0].tolerance).toBeNull();
+    expect(store.profiles[0].profile.groups[0].members).toEqual(["a"]);
+    expect(store.profiles[0].profile.settings.directDomains).toEqual(["a.cn"]);
+    expect(store.profiles[0].profile.settings.proxyRules).toEqual([]);
+  });
 });

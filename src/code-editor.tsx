@@ -2,7 +2,7 @@
 // Tab to indent, and the parse error marked where it happened.
 
 import { useEffect, useRef, type CSSProperties } from "react";
-import { EditorState } from "@codemirror/state";
+import { Annotation, EditorState } from "@codemirror/state";
 import { EditorView, drawSelection, highlightActiveLine, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { HighlightStyle, StreamLanguage, bracketMatching, indentOnInput, syntaxHighlighting } from "@codemirror/language";
@@ -61,7 +61,7 @@ const jsoncLinter = linter(
       return [];
     } catch (e) {
       const message = (e as Error).message;
-      const at = jsonErrorOffset(message, stripped) ?? 0;
+      const at = Math.max(0, Math.min(jsonErrorOffset(message, stripped) ?? 0, view.state.doc.length));
       const line = view.state.doc.lineAt(at);
       const diagnostic: Diagnostic = { from: at, to: Math.max(at, Math.min(at + 1, line.to)), severity: "error", message: `JSON 格式错误：${message}` };
       return [diagnostic];
@@ -96,6 +96,9 @@ const theme = EditorView.theme({
   ".cm-gutter-lint": { width: "0.9em" },
 });
 
+/** Marks transactions that sync external `props.value` into the editor, so `onChange` doesn't echo back. */
+const externalSync = Annotation.define<boolean>();
+
 export function CodeEditor(props: {
   /** Id of the element that labels the editor. */
   labelledBy?: string;
@@ -118,7 +121,11 @@ export function CodeEditor(props: {
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
       EditorView.lineWrapping,
       theme,
-      EditorView.updateListener.of((u) => u.docChanged && onChange.current(u.state.doc.toString())),
+      EditorView.updateListener.of((u) => {
+        if (u.docChanged && !u.transactions.some((tr) => tr.annotation(externalSync))) {
+          onChange.current(u.state.doc.toString());
+        }
+      }),
       EditorView.contentAttributes.of({
         spellcheck: "false",
         autocapitalize: "off",
@@ -134,14 +141,20 @@ export function CodeEditor(props: {
       lintGutter(),
       jsoncLinter,
     ];
-    view.current = new EditorView({ parent: host.current!, state: EditorState.create({ doc: props.value, extensions }) });
-    return () => view.current?.destroy();
+    const instance = new EditorView({ parent: host.current!, state: EditorState.create({ doc: props.value, extensions }) });
+    view.current = instance;
+    return () => {
+      instance.destroy();
+      if (view.current === instance) view.current = null;
+    };
     // Created once; outside changes to the value are synced by the effect below.
   }, []);
 
   useEffect(() => {
     const v = view.current;
-    if (v && v.state.doc.toString() !== props.value) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: props.value } });
+    if (v && v.state.doc.toString() !== props.value) {
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: props.value }, annotations: externalSync.of(true) });
+    }
   }, [props.value]);
 
   const lineHeight = 19.2;

@@ -231,4 +231,40 @@ proxy-groups:
     expect(r.nodes.map((n) => n.tag)).toEqual(["a"]);
     expect(r.notes.join()).toContain("relay 组「r」");
   });
+
+  it("coerces numeric YAML string fields, supports ^(?i) filters, colon port ranges, and drops self-referencing groups", () => {
+    const r = importClashConfig(`
+proxies:
+  - name: HK 01
+    type: vless
+    server: hk.example.org
+    port: 443
+    uuid: 123456
+    reality-opts: { public-key: abc, short-id: 12345678 }
+  - name: JP Hy2
+    type: hysteria2
+    server: jp.example.org
+    port: 443
+    ports: "20000:30000"
+    password: 999
+    up: 50.6
+    down: 0
+    obfs: salamander
+    obfs-password: 888
+proxy-groups:
+  - { name: HK, type: select, proxies: [HK], include-all: true, filter: "^(?i)(hk)" }
+`);
+    const hk = JSON.parse(r.nodes[0].body);
+    const hy2 = JSON.parse(r.nodes[1].body);
+    expect(hk.uuid).toBe("123456");
+    expect(hk.tls.reality.short_id).toBe("12345678");
+    expect(hy2.password).toBe("999");
+    expect(hy2.obfs.password).toBe("888");
+    expect(hy2.server_ports).toEqual(["20000:30000"]);
+    expect(hy2.up_mbps).toBe(51);
+    expect(hy2.down_mbps).toBeUndefined();
+    expect(r.groups[0].members).toEqual([r.nodes[0].id]);
+    const config = generateConfig({ ...base, nodes: r.nodes, groups: r.groups });
+    expect(validate(config)).toBe(true);
+  });
 });

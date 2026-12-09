@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import type { DnsRule, DnsRuleServer, Platform, Profile, ProxyGroup, ProxyNode, RemoteDnsChoice, RemoteDnsProtocol, RouteRule, RuleSetContent, RuleSetRef, Settings, Tailnet } from "./types";
 import { TEMPLATES } from "./templates";
-import { BUILT_IN_RULE_TARGETS, REMOTE_DNS, customDnsServer, dnsRuleTag, generateConfig, nodeObject, proxyChoices, parseDomainList, parseRuleList, tailnetEndpoint, validate, type DomainMatch, type Issue } from "./generate";
+import { BUILT_IN_RULE_TARGETS, REMOTE_DNS, RESERVED_TAGS, cleanLines, customDnsServer, dnsRuleTag, generateConfig, nodeObject, proxyChoices, parseDomainList, parseRuleList, tailnetEndpoint, validate, type DomainMatch, type Issue } from "./generate";
 import { defaultSettings, freshTag, newDnsRule, newGroup, newNode, newRule, newTailnet, randomSecret } from "./defaults";
 import { clearStore, defaultStore, loadStore, newSavedProfile, saveStore, type Store } from "./storage";
 import { fitImport, type ImportResult } from "./importer";
@@ -80,7 +80,8 @@ function download(name: string, text: string) {
   a.href = url;
   a.download = name;
   a.click();
-  URL.revokeObjectURL(url);
+  // Defer revocation: Safari/Firefox can cancel the download if revoked synchronously.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /**
@@ -352,7 +353,16 @@ function NodeCard(props: {
     >
       <IssueList issues={props.issues} />
       <FormField label="标签" hint="出站标签，也是在客户端里看到的节点名">
-        {(id) => <Input id={id} className="font-mono" value={n.tag} spellCheck={false} onChange={(e) => set({ tag: e.target.value.trim() })} />}
+        {(id) => (
+          <Input
+            id={id}
+            className="font-mono"
+            value={n.tag}
+            spellCheck={false}
+            onChange={(e) => set({ tag: e.target.value })}
+            onBlur={() => n.tag !== n.tag.trim() && set({ tag: n.tag.trim() })}
+          />
+        )}
       </FormField>
       <FormField hintAbove label="节点配置" hint="sing-box 出站 JSON，可写注释；tag 由生成器填写">
         {(id) => <CodeEditor labelledBy={`${id}-label`} value={n.body} onChange={(body) => set({ body })} />}
@@ -566,8 +576,8 @@ function ListEditor(props: {
       <div className="flex items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 pt-0.5 text-xs text-muted-foreground">
           {parts.length > 0 && <p>已识别：{parts.join("、")}</p>}
-          {invalid.map((x) => (
-            <p key={x.entry} className="text-destructive">
+          {invalid.map((x, i) => (
+            <p key={`${i}-${x.entry}`} className="text-destructive">
               <span className="font-mono break-all">{x.entry}</span>：{x.reason}
             </p>
           ))}
@@ -710,6 +720,11 @@ function GroupCard(props: {
 }) {
   const { group: g, candidates } = props;
   const set = (patch: Partial<ProxyGroup>) => props.onChange({ ...g, ...patch });
+  const [tolText, setTolText] = useState(() => (g.tolerance !== null && Number.isFinite(g.tolerance) ? String(g.tolerance) : ""));
+  useEffect(() => {
+    if (g.tolerance === null) setTolText("");
+    else if (Number.isFinite(g.tolerance) && Number(tolText.trim()) !== g.tolerance) setTolText(String(g.tolerance));
+  }, [g.tolerance]);
   const memberTags = g.members.map((id) => candidates.find((c) => c.id === id)?.tag).filter(Boolean) as string[];
   const defaultOptions = [
     { value: "", label: "第一个成员" },
@@ -745,7 +760,16 @@ function GroupCard(props: {
       <IssueList issues={props.issues} />
       <div className="grid gap-4 sm:grid-cols-2">
         <FormField label="名称" hint="在客户端的节点列表里显示的组名">
-          {(id) => <Input id={id} className="font-mono" value={g.tag} spellCheck={false} onChange={(e) => set({ tag: e.target.value.trim() })} />}
+          {(id) => (
+            <Input
+              id={id}
+              className="font-mono"
+              value={g.tag}
+              spellCheck={false}
+              onChange={(e) => set({ tag: e.target.value })}
+              onBlur={() => g.tag !== g.tag.trim() && set({ tag: g.tag.trim() })}
+            />
+          )}
         </FormField>
         <Field>
           <FieldLabel>类型</FieldLabel>
@@ -785,10 +809,14 @@ function GroupCard(props: {
             {(id) => (
               <Input
                 id={id}
-                value={g.tolerance ?? ""}
+                value={tolText}
                 placeholder="50"
                 inputMode="numeric"
-                onChange={(e) => set({ tolerance: e.target.value.trim() === "" ? null : Number(e.target.value) })}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setTolText(raw);
+                  set({ tolerance: raw.trim() === "" ? null : Number(raw.trim()) });
+                }}
               />
             )}
           </FormField>
@@ -822,8 +850,8 @@ function ImportSummary(props: { rows: { label: string; tags: string[] }[]; notes
             </dt>
             <dd className="flex min-w-0 flex-wrap gap-1">
               {r.tags.length === 0 && <span className="text-muted-foreground">无</span>}
-              {r.tags.slice(0, SHOWN).map((t) => (
-                <Badge key={t} variant="secondary" className="font-mono">
+              {r.tags.slice(0, SHOWN).map((t, i) => (
+                <Badge key={`${i}-${t}`} variant="secondary" className="font-mono">
                   {t}
                 </Badge>
               ))}
@@ -834,8 +862,8 @@ function ImportSummary(props: { rows: { label: string; tags: string[] }[]; notes
       </dl>
       {props.notes.length > 0 && (
         <ul className="flex flex-col gap-1 rounded-md bg-muted/60 px-3 py-2 text-muted-foreground">
-          {props.notes.map((n) => (
-            <li key={n} className="flex gap-2">
+          {props.notes.map((n, i) => (
+            <li key={`${i}-${n}`} className="flex gap-2">
               <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
               {n}
             </li>
@@ -923,7 +951,7 @@ function ModeBehavior(props: { settings: Settings }) {
     "走代理的",
     <>
       经 <span className="font-mono">proxy</span> 向 {remote} 查询，
-      {s.clientSubnet ? "带上设置里的 ECS 网段" : "不带 ECS，CDN 按代理服务器的位置就近分配"}
+      {s.clientSubnet.trim() ? "带上设置里的 ECS 网段" : "不带 ECS，CDN 按代理服务器的位置就近分配"}
       。只要 IPv4：出口始终是同一台服务器，风控严格的网站不会因出口变化反复要求验证；应用也不会因为选了 IPv6、而服务器没有 IPv6 而连不上。
     </>,
   ];
@@ -1028,7 +1056,7 @@ function RuleCard(props: {
   const set = (patch: Partial<RouteRule>) => props.onChange({ ...r, ...patch });
   const target = props.targets.find((c) => c.id === r.outbound);
   const entries = [
-    ...r.lines.map((l) => l.replace(/(^|\s)#.*/, "").trim()).filter(Boolean),
+    ...cleanLines(r.lines.join("\n")).map((x) => x.raw),
     ...r.ruleSets.map((x) => canonicalSource(x.source)).filter(Boolean),
   ];
   const name = `规则 ${props.index + 1}`;
@@ -1310,7 +1338,7 @@ function DnsRuleCard(props: {
 }) {
   const { rule: r } = props;
   const set = (patch: Partial<DnsRule>) => props.onChange({ ...r, ...patch });
-  const entries = r.lines.map((l) => l.replace(/(^|\s)#.*/, "").trim()).filter(Boolean);
+  const entries = cleanLines(r.lines.join("\n")).map((x) => x.raw);
   const name = `DNS 规则 ${props.index + 1}`;
   const { server } = r.server === "custom" ? customDnsServer(r.custom, dnsRuleTag(props.index), null) : {};
   const tailnet = r.server === "tailnet" ? props.tailnets.find((t) => t.id === r.tailnet) : undefined;
@@ -1416,7 +1444,16 @@ function TailnetCard(props: {
     >
       <IssueList issues={props.issues} />
       <FormField label="标签" hint="端点的标签；DNS 服务器会命名为「标签-dns」">
-        {(id) => <Input id={id} className="font-mono" value={t.tag} spellCheck={false} onChange={(e) => set({ tag: e.target.value.trim() })} />}
+        {(id) => (
+          <Input
+            id={id}
+            className="font-mono"
+            value={t.tag}
+            spellCheck={false}
+            onChange={(e) => set({ tag: e.target.value })}
+            onBlur={() => t.tag !== t.tag.trim() && set({ tag: t.tag.trim() })}
+          />
+        )}
       </FormField>
       <FormField hintAbove label="端点配置" hint="sing-box tailscale 端点 JSON，可写注释；type 和 tag 由生成器填写">
         {(id) => <CodeEditor labelledBy={`${id}-label`} value={t.endpoint} onChange={(endpoint) => set({ endpoint })} maxLines={16} />}
@@ -1574,7 +1611,7 @@ function SettingsCard(props: { settings: Settings; onChange: (patch: Partial<Set
   );
 }
 
-/** The profile with `id` removed from every group's members. */
+/** The profile with `id` removed from every group's members and from `proxyDefault`. */
 function dropMember(p: Profile, id: string | undefined): Profile {
   if (!id) return p;
   return {
@@ -1584,6 +1621,7 @@ function dropMember(p: Profile, id: string | undefined): Profile {
       members: g.members.filter((m) => m !== id),
       defaultMember: g.defaultMember === id ? "" : g.defaultMember,
     })),
+    settings: p.settings.proxyDefault === id ? { ...p.settings, proxyDefault: "auto" } : p.settings,
   };
 }
 
@@ -1767,9 +1805,9 @@ function StartPage(props: {
   );
 }
 
-const REPO_URL = "https://github.com/riverscn/singbox-confgen";
+const REPO_URL = "https://github.com/akaagiao1/singbox-confgen";
 const CLIENTS_URL = "https://sing-box.sagernet.org/zh/clients/";
-const SKILL_INSTALL = "npx skills add riverscn/singbox-confgen";
+const SKILL_INSTALL = "npx skills add akaagiao1/singbox-confgen";
 
 /** The GitHub mark; lucide has no brand icons. */
 function GitHubIcon(props: { className?: string }) {
@@ -1783,10 +1821,13 @@ function GitHubIcon(props: { className?: string }) {
 /** How to install the project's agent skill, for editing the downloaded config with an AI coding agent. */
 function SkillPanel() {
   const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   const copy = async () => {
     if (await copyText(SKILL_INSTALL)) {
       setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 1500);
     }
   };
   return (
@@ -1923,8 +1964,7 @@ function ConfigPreview(props: {
 }
 
 /** First and last line of the object whose "tag" is `tag` in pretty-printed JSON. */
-function jsonBlock(text: string, tag: string): { start: number; end: number } | null {
-  const lines = text.split("\n");
+function jsonBlock(lines: string[], tag: string): { start: number; end: number } | null {
   const at = lines.findIndex((l) => l.trim().replace(/,$/, "") === `"tag": ${JSON.stringify(tag)}`);
   if (at < 0) return null;
   const indent = lines[at].length - lines[at].trimStart().length - 2;
@@ -2061,10 +2101,16 @@ export default function App() {
     const n = profile.nodes[i];
     removeWithUndo(`节点「${n.tag || "未命名"}」`, (p) => ({ ...dropMember(p, n.id), nodes: p.nodes.filter((x) => x.id !== n.id) }));
   };
+  const tailnets = profile.settings.tailnets;
+  const usedTags = [
+    ...RESERVED_TAGS,
+    ...profile.nodes.map((x) => x.tag),
+    ...profile.groups.map((x) => x.tag),
+    ...tailnets.map((x) => x.tag),
+  ];
   const duplicateNode = (i: number) => {
     const n = profile.nodes[i];
-    const used = [...profile.nodes.map((x) => x.tag), ...profile.groups.map((x) => x.tag), ...tailnets.map((x) => x.tag)];
-    const copy = newNode({ tag: freshTag(n.tag.replace(/-\d+$/, "") || "node", used), body: n.body, inGroups: n.inGroups });
+    const copy = newNode({ tag: freshTag(n.tag.replace(/-\d+$/, "") || "node", usedTags), body: n.body, inGroups: n.inGroups });
     setProfile((p) => ({
       ...p,
       nodes: [...p.nodes.slice(0, i + 1), copy, ...p.nodes.slice(i + 1)],
@@ -2083,7 +2129,7 @@ export default function App() {
     });
   };
   const addGroup = () => {
-    const g = newGroup({ tag: freshTag("group", [...profile.groups.map((x) => x.tag), ...profile.nodes.map((n) => n.tag)]) });
+    const g = newGroup({ tag: freshTag("group", usedTags) });
     setProfile((p) => ({ ...p, groups: [...p.groups, g] }));
     setExpanded((prev) => new Set(prev).add(g.id));
     setScrollTo(g.id);
@@ -2092,11 +2138,7 @@ export default function App() {
     const g = profile.groups[i];
     removeWithUndo(`代理组「${g.tag || "未命名"}」`, (p) => {
       const q = dropMember(p, g.id);
-      return {
-        ...q,
-        groups: q.groups.filter((x) => x.id !== g.id),
-        settings: { ...q.settings, proxyDefault: q.settings.proxyDefault === g.id ? "auto" : q.settings.proxyDefault },
-      };
+      return { ...q, groups: q.groups.filter((x) => x.id !== g.id) };
     });
   };
   const candidates: Candidate[] = [
@@ -2152,16 +2194,18 @@ export default function App() {
     removeWithUndo(`DNS 规则 ${i + 1}`, (p) => ({ ...p, settings: { ...p.settings, dnsRules: p.settings.dnsRules.filter((x) => x.id !== r.id) } }));
   };
   const addTailnet = () => {
-    const tailnets = profile.settings.tailnets;
-    const t = newTailnet({ tag: tailnets.length ? `ts${tailnets.length + 1}` : "ts" });
+    const tag = usedTags.includes("ts") ? freshTag("ts", usedTags) : "ts";
+    const t = newTailnet({ tag });
     setSettings({ tailnets: [...tailnets, t] });
     setExpanded((prev) => new Set(prev).add(t.id));
     setScrollTo(t.id);
   };
 
   const addProfile = (name: string, p?: Profile) => {
-    const saved = newSavedProfile(name, p);
-    setStore((s) => ({ activeId: saved.id, profiles: [...s.profiles, saved] }));
+    setStore((s) => {
+      const saved = newSavedProfile(uniqueName(name, s), p);
+      return { activeId: saved.id, profiles: [...s.profiles, saved] };
+    });
   };
 
   const [importing, setImporting] = useState(false);
@@ -2177,21 +2221,26 @@ export default function App() {
           { label: "tailnet", tags: tailnets.map((t) => t.tag) },
           { label: "代理组", tags: groups.map((g) => g.tag) },
         ]}
-        notes={[...(renamed.length ? [`与本工具自带的出站重名，已改名：${renamed.join("、")}`] : []), ...result.notes]}
+        notes={[...(renamed.length ? [`标签重复或与内置标签冲突，已改名：${renamed.join("、")}`] : []), ...result.notes]}
       />
     );
+    const kinds = [...(nodes.length ? ["节点"] : []), ...(groups.length ? ["代理组"] : []), ...(tailnets.length ? ["Tailscale"] : [])];
     const ok = await dialogs.confirm(`新建配置「${name}」`, {
-      message: `${source}导入${["节点", ...(groups.length ? ["代理组"] : []), ...(tailnets.length ? ["Tailscale"] : [])].join("、").replace(/、([^、]+)$/, "和$1")}；DNS 和分流由本工具的策略生成，其他设置用默认值。当前配置「${active.name}」不受影响。`,
+      message: `${source}导入${kinds.join("、").replace(/、([^、]+)$/, "和$1")}；DNS 和分流由本工具的策略生成，其他设置用默认值。当前配置「${active.name}」不受影响。`,
       content,
       confirmLabel: "新建",
     });
     if (!ok) return;
     addProfile(name, { version: 2, nodes, groups, settings: { ...defaultSettings(), tailnets, dnsRules } });
     setTab(nodes.length ? "nodes" : "tailscale");
-    notify(`已新建「${name}」：${nodes.length} 个节点、${tailnets.length} 个 tailnet${groups.length ? `、${groups.length} 个代理组` : ""}`);
+    const summary = [
+      ...(nodes.length ? [`${nodes.length} 个节点`] : []),
+      ...(tailnets.length ? [`${tailnets.length} 个 tailnet`] : []),
+      ...(groups.length ? [`${groups.length} 个代理组`] : []),
+    ].join("、");
+    notify(`已新建「${name}」：${summary}`);
   };
 
-  const tailnets = profile.settings.tailnets;
   const counts: Partial<Record<Tab, number>> = { nodes: profile.nodes.length, groups: profile.groups.length, tailscale: tailnets.length };
   // Still the template's examples: the config can't be used yet, whatever else checks out.
   const examplesLeft = profile.nodes.length > 0 && profile.nodes.every(isExampleNode);
@@ -2205,7 +2254,7 @@ export default function App() {
         : "可以使用";
   const StatusIcon = errors.length ? CircleAlert : warnings.length || examplesLeft ? TriangleAlert : CircleCheck;
   const focusTag = [...profile.nodes, ...profile.groups, ...tailnets].find((x) => x.id === focusId)?.tag;
-  const focusLines = useMemo(() => (focusTag ? jsonBlock(configText, focusTag) : null), [configText, focusTag]);
+  const focusLines = useMemo(() => (focusTag ? jsonBlock(configLines, focusTag) : null), [configLines, focusTag]);
   // What the last edit changed in the config; shown until a card is opened. A switch may touch
   // several places (MagicDNS: DNS server and rules), which the focused item's block wouldn't show.
   const [edit, setEdit] = useState<{ ranges: LineRange[]; seq: number } | null>(null);
@@ -2275,7 +2324,10 @@ export default function App() {
       <WrapText className={wrap ? "text-foreground" : undefined} />
     </IconAction>
   );
-  const configStats = `${configText.split("\n").length} 行 · ${(new Blob([configText]).size / 1024).toFixed(1)} KB`;
+  const configStats = useMemo(
+    () => `${configLines.length} 行 · ${(new TextEncoder().encode(configText).length / 1024).toFixed(1)} KB`,
+    [configLines.length, configText],
+  );
   /** Errors mean sing-box will likely refuse the file: say so before it leaves the page. */
   const confirmExport = async (verb: string) =>
     !errors.length ||
@@ -2308,7 +2360,7 @@ export default function App() {
                 message: "从示例开始，例如按设备命名：Mac、iPhone。",
                 confirmLabel: "新建",
               });
-              if (name) addProfile(uniqueName(name, store));
+              if (name) addProfile(name);
             }}
           >
             <Plus />
@@ -2317,7 +2369,7 @@ export default function App() {
           <DropdownMenuItem
             onClick={async () => {
               const name = await dialogs.askText("复制当前配置", uniqueName(`${active.name} 副本`, store), { confirmLabel: "复制" });
-              if (name) addProfile(uniqueName(name, store), structuredClone(profile));
+              if (name) addProfile(name, structuredClone(profileNow.current));
             }}
           >
             <CopyPlus />
@@ -2325,10 +2377,13 @@ export default function App() {
           </DropdownMenuItem>
           <DropdownMenuItem
             onClick={async () => {
+              const targetId = active.id;
               const name = await dialogs.askText("重命名配置", active.name, { confirmLabel: "重命名" });
               if (name && name !== active.name) {
-                const unique = uniqueName(name, store);
-                setStore((s) => ({ ...s, profiles: s.profiles.map((p) => (p.id === active.id ? { ...p, name: unique } : p)) }));
+                setStore((s) => {
+                  const unique = uniqueName(name, s);
+                  return { ...s, profiles: s.profiles.map((p) => (p.id === targetId ? { ...p, name: unique } : p)) };
+                });
               }
             }}
           >
@@ -2345,9 +2400,12 @@ export default function App() {
           variant="destructive"
           disabled={store.profiles.length < 2}
           onClick={async () => {
+            const targetId = active.id;
             if (!(await dialogs.confirm(`删除配置「${active.name}」？`, { confirmLabel: "删除", danger: true }))) return;
-            const profiles = store.profiles.filter((p) => p.id !== active.id);
-            setStore({ activeId: profiles[0].id, profiles });
+            setStore((s) => {
+              const profiles = s.profiles.filter((p) => p.id !== targetId);
+              return profiles.length ? { activeId: profiles[0].id, profiles } : s;
+            });
           }}
         >
           <Trash2 />
@@ -2496,7 +2554,7 @@ export default function App() {
                     <FileUp />
                     从配置或订阅新建
                   </Button>
-                  <AddNode usedTags={profile.nodes.map((n) => n.tag)} onAdd={addNode} />
+                  <AddNode usedTags={usedTags} onAdd={addNode} />
                 </ListHead>
                 {profile.nodes.length === 0 && <Empty>还没有节点：选择协议模板，点击「添加节点」。</Empty>}
                 {profile.nodes.map((n, i) => (
@@ -2783,8 +2841,9 @@ export default function App() {
               type="button"
               className="font-medium underline underline-offset-2"
               onClick={() => {
-                toast.undo!();
+                const undo = toast.undo!;
                 setToast(null);
+                undo();
               }}
             >
               撤销

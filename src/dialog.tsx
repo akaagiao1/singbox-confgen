@@ -41,7 +41,16 @@ export function useDialogs(): [Dialogs, ReactNode] {
   // Each request gets its own key so a new dialog starts fresh, while re-renders keep its state.
   const [request, setRequest] = useState<(Request & { key: number }) | null>(null);
   const seq = useRef(0);
-  const open = (r: Request) => setRequest({ ...r, key: ++seq.current });
+  const cancel = (r: Request) => {
+    if (r.kind === "text") r.resolve(null);
+    else if (r.kind === "confirm") r.resolve(false);
+    else r.resolve();
+  };
+  const open = (r: Request) =>
+    setRequest((prev) => {
+      if (prev) cancel(prev);
+      return { ...r, key: ++seq.current };
+    });
   const dialogs: Dialogs = {
     askText: (title, initial, o = {}) =>
       new Promise((resolve) =>
@@ -60,7 +69,10 @@ export function useDialogs(): [Dialogs, ReactNode] {
 function DialogView(props: { request: Request; done: () => void }) {
   const r = props.request;
   const [text, setText] = useState(r.kind === "text" ? r.initial : "");
+  const settled = useRef(false);
   const settle = (ok: boolean) => {
+    if (settled.current) return;
+    settled.current = true;
     if (r.kind === "text") r.resolve(ok ? text.trim() || null : null);
     else if (r.kind === "confirm") r.resolve(ok);
     else r.resolve();

@@ -128,7 +128,7 @@ function transportFields(net: string, host: string | undefined, path: string | u
   switch (net) {
     case "":
     case "tcp":
-      return o.headerType === "http"
+      return o.headerType?.toLowerCase() === "http"
         ? { network: "http", "http-opts": clean({ path: [path || "/"], headers: host ? { Host: csv(host) } : undefined }) }
         : {};
     case "ws":
@@ -158,7 +158,7 @@ function transportFields(net: string, host: string | undefined, path: string | u
 
 function vless(l: Link, type: "vless" | "trojan" | "vmess"): Json {
   if (!l.user || !l.host) throw new Error("链接格式无效");
-  const security = param(l, "security") ?? (type === "trojan" ? "tls" : "none");
+  const security = (param(l, "security") ?? (type === "trojan" ? "tls" : "none")).toLowerCase();
   const net = (param(l, "type") ?? "tcp").toLowerCase();
   return clean({
     type,
@@ -256,8 +256,10 @@ function shadowsocks(s: string): Json {
     // Legacy: the whole `method:password@host:port` in base64.
     const inner = decodeBase64(decode(l.body));
     if (inner === null || !inner.includes("@")) throw new Error("链接格式无效");
-    const q = s.indexOf("?");
-    l = { ...splitLink(`ss://${inner}${q < 0 ? "" : s.slice(q).replace(/#.*$/, "")}`), name: l.name };
+    const hash = s.indexOf("#");
+    const beforeHash = hash < 0 ? s : s.slice(0, hash);
+    const q = beforeHash.indexOf("?");
+    l = { ...splitLink(`ss://${inner}${q < 0 ? "" : beforeHash.slice(q)}`), name: l.name };
   }
   const plain = decode(l.user);
   const userinfo = plain.includes(":") ? plain : decodeBase64(plain);
@@ -278,7 +280,7 @@ function shadowsocks(s: string): Json {
 
 function hysteria2(l: Link): Json {
   // The port may be a list of ports and ranges for port hopping; Xboard puts that in `mport`.
-  const ports = /[,-]/.test(l.port) ? l.port : param(l, "mport");
+  const ports = /[,:-]/.test(l.port) ? l.port : param(l, "mport");
   return clean({
     type: "hysteria2",
     server: l.host,
@@ -325,6 +327,8 @@ function tuic(l: Link): Json {
     password: i < 0 ? undefined : user.slice(i + 1),
     "congestion-controller": param(l, "congestion-control", "congestion-controller"),
     "udp-relay-mode": param(l, "udp-relay-mode"),
+    "udp-over-stream": flag(param(l, "udp-over-stream")) || undefined,
+    "reduce-rtt": flag(param(l, "reduce-rtt", "zero-rtt-handshake")) || undefined,
     sni: param(l, "sni"),
     "skip-cert-verify": flag(param(l, "allow-insecure", "insecure", "allowinsecure")) || undefined,
     alpn: csv(param(l, "alpn")),
@@ -341,7 +345,9 @@ function credentials(l: Link): Json {
 
 function wireguard(l: Link): Json {
   const address = csv(param(l, "address", "ip")) ?? [];
-  const reserved = csv(param(l, "reserved"));
+  const rawReserved = param(l, "reserved");
+  const reservedParts = csv(rawReserved);
+  const reserved = reservedParts?.every((x) => /^\d+$/.test(x) && Number(x) <= 255) ? reservedParts.map(Number) : rawReserved;
   return clean({
     type: "wireguard",
     server: l.host,
@@ -351,7 +357,7 @@ function wireguard(l: Link): Json {
     "pre-shared-key": param(l, "presharedkey", "pre-shared-key"),
     ip: address.find((a) => !a.includes(":")),
     ipv6: address.find((a) => a.includes(":")),
-    reserved: reserved ? reserved.map(Number) : undefined,
+    reserved,
     mtu: parseInt(param(l, "mtu") ?? "", 10) || undefined,
     udp: true,
   });
@@ -431,7 +437,7 @@ export function linkToProxy(s: string): Json {
 function sip008(o: Json): Json[] {
   return (Array.isArray(o.servers) ? o.servers : []).map((s: Json, i: number) =>
     clean({
-      name: s.remarks || s.id || `${s.server}:${s.server_port}` || `ss-${i + 1}`,
+      name: s.remarks || s.id || (s.server && s.server_port ? `${s.server}:${s.server_port}` : `ss-${i + 1}`),
       type: "ss",
       server: s.server,
       port: s.server_port,
@@ -449,11 +455,13 @@ export const isSip008 = (o: unknown): o is Json =>
 /** Proxies as a Clash config, so the Clash importer converts them and reports what it skipped. */
 function importProxies(proxies: Json[], notes: string[]): ImportResult {
   // Names must be unique for groups and detours; panels sometimes repeat them.
-  const seen = new Map<string, number>();
+  const used = new Set<string>();
   for (const p of proxies) {
-    const n = (seen.get(p.name) ?? 0) + 1;
-    seen.set(p.name, n);
-    if (n > 1) p.name = `${p.name} ${n}`;
+    const base = String(p.name);
+    let name = base;
+    for (let n = 2; used.has(name); n++) name = `${base} ${n}`;
+    used.add(name);
+    p.name = name;
   }
   if (!proxies.length) throw new Error(notes.length ? notes.join("；") : "没有找到节点");
   const r = importClashConfig({ proxies });

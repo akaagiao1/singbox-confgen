@@ -63,17 +63,45 @@ const hasDns = (s: Settings, t: Tailnet) => t.magicDns || tailnetDnsRules(s, t).
 // Input parsing
 
 const DOMAIN_RE = /^(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)*[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$/;
-const IPV4_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+const IPV4_RE = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+
+/** Strict IPv6 address validation (compressed `::`, 1-4 hex digits per group, optional IPv4 tail). */
+function isValidIPv6(addr: string): boolean {
+  if (!addr.includes(":")) return false;
+  const halves = addr.split("::");
+  if (halves.length > 2) return false;
+  const countGroups = (side: string, allowV4: boolean): number | null => {
+    if (!side) return 0;
+    const parts = side.split(":");
+    let count = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      if (allowV4 && i === parts.length - 1 && p.includes(".")) {
+        if (!IPV4_RE.test(p)) return null;
+        count += 2;
+      } else if (/^[0-9a-f]{1,4}$/.test(p)) {
+        count += 1;
+      } else {
+        return null;
+      }
+    }
+    return count;
+  };
+  if (halves.length === 1) return countGroups(halves[0], true) === 8;
+  const left = countGroups(halves[0], false);
+  const right = countGroups(halves[1], true);
+  return left !== null && right !== null && left + right < 8;
+}
 
 function parseCidr(text: string): string | null {
   const [addr, len, ...rest] = text.split("/");
   if (rest.length) return null;
   const v4 = IPV4_RE.test(addr);
-  const v6 = !v4 && addr.includes(":") && /^[0-9a-f:.]+$/.test(addr) && addr.split("::").length <= 2;
+  const v6 = !v4 && isValidIPv6(addr);
   if (!v4 && !v6) return null;
   const max = v4 ? 32 : 128;
   if (len === undefined) return `${addr}/${max}`;
-  if (!/^\d{1,3}$/.test(len) || Number(len) > max) return null;
+  if (!/^(0|[1-9]\d{0,2})$/.test(len) || Number(len) > max) return null;
   return `${addr}/${Number(len)}`;
 }
 
@@ -82,7 +110,7 @@ function parseCidr(text: string): string | null {
  * by commas, except `domain_regex:` lines, where commas and `#` belong to the pattern unless the
  * `#` follows a space.
  */
-function cleanLines(text: string): { raw: string; line: string }[] {
+export function cleanLines(text: string): { raw: string; line: string }[] {
   return text.split("\n").flatMap((full) => {
     const regex = /^\s*domain_regex:/.test(full);
     const line = full.replace(regex ? /(^|\s)#.*/ : /#.*/, "").trim();
@@ -117,13 +145,19 @@ const PREFIX_RE = /^(domain|domain_suffix|domain_keyword|domain_regex|ip_cidr):\
  */
 function regexProblem(pattern: string): string | null {
   if (!pattern) return "正则为空";
-  if (/\(\?<?[=!]/.test(pattern)) return "sing-box 用的 RE2 正则不支持 (?=…) 这类环视";
-  if (/\\[1-9]|\\k</.test(pattern)) return "sing-box 用的 RE2 正则不支持反向引用";
+  // Strip escaped backslashes so `\\1` or `\\(?=` is not mistaken for a backreference or lookaround.
+  const unescaped = pattern.replace(/\\\\/g, "");
+  if (/(?<!\\)\(\?<?[=!]/.test(unescaped)) return "sing-box 用的 RE2 正则不支持 (?=…) 这类环视";
+  if (/\\[1-9]|\\k</.test(unescaped)) return "sing-box 用的 RE2 正则不支持反向引用";
   const literals = pattern.replace(/\\[pP](\{[^}]*\}|[A-Za-z])|\\.|\[:\^?[a-z]+:\]|\(\?P</g, "");
-  if (/[A-Z]/.test(literals) && !pattern.includes("(?i")) return "域名在匹配前已转成小写，正则里的大写字母永远匹配不上；请改成小写";
+  if (/[A-Z]/.test(literals) && !/\(\?[msU]*i/.test(pattern)) return "域名在匹配前已转成小写，正则里的大写字母永远匹配不上；请改成小写";
   try {
-    // RE2-only syntax JavaScript lacks: leading flags and `(?P<name>` groups.
-    new RegExp(pattern.replace(/^\(\?[imsU]+\)/, "").replace(/\(\?P</g, "(?<"));
+    // RE2-only syntax JavaScript lacks: inline flags (`(?i)`, `(?i:…)`) and `(?P<name>` groups.
+    const js = pattern
+      .replace(/\(\?(?:[imsU]+(?:-[imsU]+)?|-[imsU]+)\)/g, "(?:)")
+      .replace(/\(\?(?:[imsU]+(?:-[imsU]+)?|-[imsU]+):/g, "(?:")
+      .replace(/\(\?P</g, "(?<");
+    new RegExp(js);
     return null;
   } catch {
     return "正则语法有误";
@@ -274,7 +308,7 @@ export function jsonErrorOffset(message: string, text: string): number | null {
 }
 
 /** The endpoint object a tailnet produces, or an error message. */
-export function tailnetEndpoint(t: Tailnet): { endpoint?: Json; error?: string } {
+export function tailnetEndpoint(t: Tailnet): { endpoint?: Json; hasExitNode?: boolean; error?: string } {
   let body: unknown;
   try {
     body = parseJsonc(t.endpoint);
@@ -285,7 +319,10 @@ export function tailnetEndpoint(t: Tailnet): { endpoint?: Json; error?: string }
   // The exit node has its own field; one left in the JSON is dropped (validate() points it out).
   const { type: _type, tag: _tag, exit_node: _exit, ...rest } = body as Json;
   const exitNode = t.exitNode.trim();
-  return { endpoint: { type: "tailscale", tag: t.tag, ...rest, ...(exitNode ? { exit_node: exitNode } : {}) } };
+  return {
+    endpoint: { type: "tailscale", tag: t.tag, ...rest, ...(exitNode ? { exit_node: exitNode } : {}) },
+    hasExitNode: "exit_node" in (body as Json),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -378,29 +415,31 @@ function builtDnsRules(s: Settings): BuiltDnsRule[] {
 }
 
 /**
- * Rule-sets used to recognize proxy and rule domains for DNS; proxiedByDomain excludes direct
- * rules according to their order. Remote sets that may hold IP prefixes stay out: in a DNS rule
- * those would be legacy address filters,
- * which sing-box refuses next to `query_type`.
+ * Rule-sets used to recognize proxy and non-direct rule domains for DNS; proxiedByDomain excludes
+ * earlier direct rules according to their order. Remote sets that may hold IP prefixes stay out: in
+ * a DNS rule those would be legacy address filters, which sing-box refuses next to `query_type`.
  */
 function proxiedSets(s: Settings, rules: BuiltRule[]): string[] {
+  const proxyRules = rules.filter((r) => r.tag !== "direct");
   return [
     ...(hasProxyDomains(s) ? ["gfwlist-custom-domains"] : []),
-    ...(rules.some((r) => matchCount(r.domains)) ? [RULE_DOMAINS] : []),
-    ...ruleSetTags(rules, (c) => c === "domain"),
+    ...(proxyRules.some((r) => matchCount(r.domains)) ? [RULE_DOMAINS] : []),
+    ...ruleSetTags(proxyRules, (c) => c === "domain"),
   ];
 }
 
-/** Rule-sets of listed IP prefixes; ordered direct rules override the proxy exemptions. */
+/** Rule-sets of listed proxy IP prefixes; ordered direct rules override the proxy exemptions. */
 function listedIpSets(s: Settings, rules: BuiltRule[]): string[] {
+  const proxyRules = rules.filter((r) => r.tag !== "direct");
   return [
     ...(proxyList(s).cidrs.length ? ["gfwlist-custom-ips"] : []),
-    ...(rules.some((r) => r.cidrs.length) ? [RULE_IPS] : []),
-    ...ruleSetTags(rules, (c) => c !== "domain"),
+    ...(proxyRules.some((r) => r.cidrs.length) ? [RULE_IPS] : []),
+    ...ruleSetTags(proxyRules, (c) => c !== "domain"),
   ];
 }
 
 const oneOrList = (xs: string[]) => (xs.length === 1 ? xs[0] : xs);
+const anyOf = (rules: Json[]): Json => (rules.length === 1 ? rules[0] : or(rules));
 
 /** Matches routed direct by the first applicable rule, before the proxy list and mode defaults. */
 function directRuleMatch(rules: BuiltRule[], content: "domain" | "ip"): Json | undefined {
@@ -413,14 +452,18 @@ function directRuleMatch(rules: BuiltRule[], content: "domain" | "ip"): Json | u
       : (r.cidrs.length ? { ip_cidr: r.cidrs } : undefined);
     const matches = [...(entries ? [entries] : []), ...(sets.length ? [{ rule_set: oneOrList(sets) }] : [])];
     if (!matches.length) continue;
-    const match = or(matches);
+    const match = anyOf(matches);
     if (r.tag === "direct") {
-      direct.push(earlierProxy.length ? and([match, or([...earlierProxy], { invert: true })]) : match);
+      direct.push(
+        earlierProxy.length
+          ? and([match, earlierProxy.length === 1 ? { ...earlierProxy[0], invert: true } : or([...earlierProxy], { invert: true })])
+          : match,
+      );
     } else {
       earlierProxy.push(match);
     }
   }
-  return direct.length ? or(direct) : undefined;
+  return direct.length ? anyOf(direct) : undefined;
 }
 
 /**
@@ -470,7 +513,7 @@ function dnsRules(s: Settings, rules: BuiltRule[], dnsChoices: BuiltDnsRule[]): 
   const customProxy: Json[] = proxied.length
     ? [
         and([{ query_type: IPV6_CARRIERS }, proxiedByDomain(proxied, ruleDirect)], { action: "predefined", rcode: "NOERROR" }),
-        { ...proxiedByDomain(proxied, ruleDirect), action: "route", server: "remote" },
+        { ...proxiedByDomain(proxied, ruleDirect), action: "route", server: "remote", ...ecs },
       ]
     : [];
   // Domains with a chosen DNS server: the IPv6 policy still follows how their traffic is routed.
@@ -488,7 +531,7 @@ function dnsRules(s: Settings, rules: BuiltRule[], dnsChoices: BuiltDnsRule[]): 
         and([{ query_type: IPV6_CARRIERS }, chosenSet, { ...direct, invert: true }], { action: "predefined", rcode: "NOERROR" }),
         ]
       : []),
-    ...dnsChoices.map((r) => ({ ...matchFields(r.domains), action: "route", server: r.tag })),
+    ...dnsChoices.map((r) => ({ ...matchFields(r.domains), action: "route", server: r.tag, ...(r.tag === "remote" ? ecs : {}) })),
   ];
   return [
     // DNS rules first: listed domains go to the chosen server, MagicDNS and local-network names included.
@@ -722,13 +765,13 @@ function ruleSets(s: Settings, rules: BuiltRule[], dnsChoices: BuiltDnsRule[]): 
     { type: "inline", tag: CUSTOM_DIRECT, rules: matchCount(direct) ? [matchFields(direct)] : NEVER },
     // Only for the direct route rule: DNS goes by domain, and the reject rule still refuses CN IPv6 here.
     ...(directIps.length ? [{ type: "inline", tag: CUSTOM_DIRECT_IPS, rules: [{ ip_cidr: directIps }] }] : []),
-    // Only for the IPv6 reject rule: listed prefixes; direct rules still need local IPv6.
+    // Only for the IPv6 reject rule: listed proxy prefixes; direct rules still need local IPv6.
     ...(listedIpSets(s, rules).includes(RULE_IPS)
-      ? [{ type: "inline", tag: RULE_IPS, rules: [{ ip_cidr: [...new Set(rules.flatMap((r) => r.cidrs))] }] }]
+      ? [{ type: "inline", tag: RULE_IPS, rules: [{ ip_cidr: [...new Set(rules.filter((r) => r.tag !== "direct").flatMap((r) => r.cidrs))] }] }]
       : []),
-    // Only for DNS: rule domains; directRuleMatch keeps direct rules on the local resolver.
+    // Only for DNS: non-direct rule domains; directRuleMatch keeps earlier direct rules on the local resolver.
     ...(proxiedSets(s, rules).includes(RULE_DOMAINS)
-      ? [{ type: "inline", tag: RULE_DOMAINS, rules: rules.filter((r) => matchCount(r.domains)).map((r) => matchFields(r.domains)) }]
+      ? [{ type: "inline", tag: RULE_DOMAINS, rules: rules.filter((r) => r.tag !== "direct" && matchCount(r.domains)).map((r) => matchFields(r.domains)) }]
       : []),
     // Only for DNS: the domains of the DNS rules (but those sent to a tailnet), for the IPv6 policy ahead of their servers.
     ...(dnsChoices.some((r) => !r.tailnet)
@@ -808,7 +851,7 @@ function groupOutbound(g: ProxyGroup, tags: Map<string, string>): Json {
     outbounds,
     url: g.testUrl.trim() || URL_TEST.url,
     interval: g.interval.trim() || URL_TEST.interval,
-    tolerance: g.tolerance ?? URL_TEST.tolerance,
+    tolerance: g.tolerance !== null && Number.isInteger(g.tolerance) && g.tolerance >= 0 ? g.tolerance : URL_TEST.tolerance,
     idle_timeout: URL_TEST.idle_timeout,
   };
 }
@@ -866,15 +909,21 @@ function tunInbound(s: Settings): Json {
 }
 
 export function generateConfig(profile: Profile): Json {
-  const s = profile.settings;
   const nodes = profile.nodes.flatMap((node) => {
     const { object, endpoint } = nodeObject(node);
     return object ? [{ node, object, endpoint: !!endpoint }] : [];
   });
-  const rules = builtRules(s, memberTags(profile, nodes));
+  // Drop tailnets with broken JSON everywhere so no DNS, route or proxy rule points at a missing endpoint.
+  const validTailnets = profile.settings.tailnets.flatMap((tailnet) => {
+    const { endpoint } = tailnetEndpoint(tailnet);
+    return endpoint ? [{ tailnet, endpoint }] : [];
+  });
+  const s: Settings = { ...profile.settings, tailnets: validTailnets.map((x) => x.tailnet) };
+  const activeProfile: Profile = { ...profile, settings: s };
+  const rules = builtRules(s, memberTags(activeProfile, nodes));
   const dnsChoices = builtDnsRules(s);
   const endpoints = [
-    ...s.tailnets.map((t) => tailnetEndpoint(t).endpoint).filter((e): e is Json => !!e),
+    ...validTailnets.map((x) => x.endpoint),
     ...nodes.filter((x) => x.endpoint).map((x) => x.object),
   ];
   return {
@@ -889,7 +938,7 @@ export function generateConfig(profile: Profile): Json {
     http_clients: [{ tag: "rule-set-download", detour: "proxy" }],
     ...(endpoints.length ? { endpoints } : {}),
     inbounds: [tunInbound(s)],
-    outbounds: outbounds(profile, nodes),
+    outbounds: outbounds(activeProfile, nodes),
     route: {
       rules: routeRules(s, rules),
       rule_set: ruleSets(s, rules, dnsChoices),
@@ -955,7 +1004,19 @@ function shadowsocks2022KeyError(o: Json): string | undefined {
     }
   }
 }
-const RESERVED_TAGS = ["proxy", "auto", "direct", "local", "remote", "tun-in"];
+export const RESERVED_TAGS = ["proxy", "auto", "direct", "local", "remote", "tun-in"];
+
+const DURATION_RE = /^(?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|s|m|h|d))+$/;
+const isPositiveDuration = (v: string) => DURATION_RE.test(v) && /[1-9]/.test(v);
+
+function isHttpUrl(v: string): boolean {
+  try {
+    const u = new URL(v);
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 
 /** Problems that would make sing-box reject the config or leave it without a usable proxy. */
 export function validate(profile: Profile): Issue[] {
@@ -970,11 +1031,16 @@ export function validate(profile: Profile): Issue[] {
   const ROUTING: Where = { section: "routing" };
   const SETTINGS: Where = { section: "settings" };
   const tags = new Map<string, number>();
-  const addTag = (t: string) => tags.set(t, (tags.get(t) ?? 0) + 1);
+  const addTag = (t: string) => {
+    if (t) tags.set(t, (tags.get(t) ?? 0) + 1);
+  };
   RESERVED_TAGS.forEach(addTag);
 
   const nodeTags = new Set(profile.nodes.map((n) => n.tag));
   const tailnetTags = new Set(s.tailnets.map((t) => t.tag));
+  const validNodeIds = new Set<string>();
+  const validNodeTags = new Set<string>();
+  const nodeDetours = new Map<string, string>();
   if (profile.nodes.length === 0) err(NODES, "至少需要一个节点");
   else if (!profile.nodes.some((n) => n.inGroups)) err(NODES, "至少要有一个节点加入默认代理组");
   for (const n of profile.nodes) {
@@ -986,37 +1052,65 @@ export function validate(profile: Profile): Issue[] {
       err(at, error);
       continue;
     }
+    validNodeIds.add(n.id);
+    if (n.tag) validNodeTags.add(n.tag);
     const o = object!;
     if (NEEDS_SERVER.includes(String(o.type)) && !o.server) err(at, "缺少 server");
     if (typeof o.server === "string" && /(^|\.)example\.com$/.test(o.server)) warn(at, "server 还是模板里的示例地址");
     for (const path of emptySecretPaths(o)) warn(at, `${path} 为空，sing-box 可能无法加载`);
     const ssKeyError = shadowsocks2022KeyError(o);
     if (ssKeyError) err(at, ssKeyError);
-    if (typeof o.detour === "string" && !nodeTags.has(o.detour) && !tailnetTags.has(o.detour) && o.detour !== "direct") {
-      err(at, `detour 指向的「${o.detour}」不存在`);
+    if (typeof o.detour === "string" && o.detour) {
+      if (o.detour === "direct") err(at, "detour 不能是 direct：不写 detour 就是直连访问");
+      else if (o.detour === n.tag) err(at, "detour 不能指向自己");
+      else if (!nodeTags.has(o.detour) && !tailnetTags.has(o.detour)) err(at, `detour 指向的「${o.detour}」不存在`);
+      else if (n.tag) nodeDetours.set(n.tag, o.detour);
+    }
+  }
+  // Detect detour cycles between nodes (e.g. a → b → a).
+  const detourCycle = new Set<string>();
+  for (const start of nodeDetours.keys()) {
+    const path: string[] = [];
+    let cur: string | undefined = start;
+    while (cur && nodeDetours.has(cur)) {
+      if (path.includes(cur)) {
+        path.slice(path.indexOf(cur)).forEach((x) => detourCycle.add(x));
+        break;
+      }
+      path.push(cur);
+      cur = nodeDetours.get(cur);
+    }
+  }
+  for (const n of profile.nodes) {
+    if (n.tag && detourCycle.has(n.tag)) {
+      err({ section: "nodes", id: n.id, label: `节点「${n.tag}」` }, "和其他节点的 detour 形成了循环");
     }
   }
 
   const stateDirs = new Map<string, string>();
+  const validTailnetIds = new Set<string>();
+  const validTailnetTags = new Set<string>();
   for (const t of s.tailnets) {
     const at: Where = { section: "tailscale", id: t.id, label: `Tailscale「${t.tag || "(未命名)"}」` };
     if (!TAG_RE.test(t.tag)) err(at, "标签不能为空，首尾不能有空格");
     addTag(t.tag);
-    if (hasDns(s, t)) addTag(dnsTag(t));
-    const { endpoint, error } = tailnetEndpoint(t);
+    if (hasDns(s, t) && t.tag) addTag(dnsTag(t));
+    const { endpoint, hasExitNode, error } = tailnetEndpoint(t);
     if (error) err(at, `端点 JSON 有误：${error}`);
     if (endpoint) {
-      const dir = String(endpoint.state_directory ?? "tailscale");
+      validTailnetIds.add(t.id);
+      if (t.tag) validTailnetTags.add(t.tag);
+      const dir = String(endpoint.state_directory || "tailscale");
       if (stateDirs.has(dir)) err(at, `state_directory「${dir}」与「${stateDirs.get(dir)}」重复，每个 tailnet 需要独立目录`);
       stateDirs.set(dir, t.tag);
       if (t.asProxy && !endpoint.exit_node) warn(at, "作为代理出口但没有填出口节点，经它的流量只能到达 tailnet 内的地址");
-      if ("exit_node" in (parseJsonc(t.endpoint) as Json)) warn(at, "端点 JSON 里的 exit_node 不会生效，请填在「出口节点」里");
+      if (hasExitNode) warn(at, "端点 JSON 里的 exit_node 不会生效，请填在「出口节点」里");
     }
     const routes = parseRuleList(t.routes.join("\n"));
     if (routes.invalid.length) err(at, `额外路由格式不正确：${describeInvalid(routes.invalid)}`);
   }
   const groupIds = new Set(profile.groups.map((g) => g.id));
-  const usable = usableGroups(profile.groups, new Set([...profile.nodes.map((n) => n.id), ...s.tailnets.map((t) => t.id)]));
+  const usable = usableGroups(profile.groups, new Set([...validNodeIds, ...validTailnetIds]));
   for (const g of profile.groups) {
     const at: Where = { section: "groups", id: g.id, label: `代理组「${g.tag || "(未命名)"}」` };
     if (!TAG_RE.test(g.tag)) err(at, "名称不能为空，首尾不能有空格");
@@ -1025,8 +1119,9 @@ export function validate(profile: Profile): Issue[] {
       warn(at, g.members.some((m) => m !== g.id && groupIds.has(m)) ? "成员里只有空的代理组，暂不写入配置" : "还没有成员，暂不写入配置");
     }
     if (g.type === "urltest") {
-      if (g.interval.trim() && !/^\d+(ms|s|m|h)$/.test(g.interval.trim())) err(at, `测速间隔「${g.interval}」格式不对，例如 3m、30s`);
+      if (g.interval.trim() && !isPositiveDuration(g.interval.trim())) err(at, `测速间隔「${g.interval}」格式不对，例如 3m、30s`);
       if (g.tolerance !== null && (!Number.isInteger(g.tolerance) || g.tolerance < 0)) err(at, "容差必须是非负整数（毫秒）");
+      if (g.testUrl.trim() && !isHttpUrl(g.testUrl.trim())) err(at, `测速地址「${g.testUrl}」不是有效的 http/https 链接`);
     }
   }
   s.rules.forEach((r, i) => {
@@ -1045,10 +1140,16 @@ export function validate(profile: Profile): Issue[] {
     }
     if (!r.outbound) warn(at, "还没有选择出口，暂不写入配置");
     else if (!BUILT_IN_RULE_TARGETS.some((t) => t.id === r.outbound) && !group && !node) warn(at, "出口的节点或代理组已删除，暂不写入配置");
-    else if (node && nodeObject(node).error) warn(at, `节点「${node.tag}」的配置有错误，暂不写入配置`);
+    else if (node && !validNodeIds.has(node.id)) warn(at, `节点「${node.tag}」的配置有错误，暂不写入配置`);
     else if (group && !usable.has(group.id)) warn(at, `代理组「${group.tag}」还是空的，暂不写入配置`);
   });
-  const outboundTags = new Set(["proxy", "auto", ...nodeTags, ...tailnetTags, ...profile.groups.map((g) => g.tag)]);
+  const outboundTags = new Set([
+    "proxy",
+    "auto",
+    ...validNodeTags,
+    ...validTailnetTags,
+    ...profile.groups.filter((g) => usable.has(g.id)).map((g) => g.tag),
+  ]);
   s.dnsRules.forEach((r, i) => {
     const at: Where = { section: "routing", id: r.id, label: `DNS 规则 ${i + 1}` };
     const { domains, invalid } = parseDomainList(r.lines.join("\n"));
@@ -1058,6 +1159,7 @@ export function validate(profile: Profile): Issue[] {
       const t = s.tailnets.find((x) => x.id === r.tailnet);
       if (!r.tailnet) warn(at, "还没有选择 tailnet，暂不写入配置");
       else if (!t) warn(at, "选择的 tailnet 已删除，暂不写入配置");
+      else if (!validTailnetIds.has(t.id)) warn(at, `tailnet「${t.tag}」的端点配置有错误，暂不写入配置`);
       else if (!t.acceptDefaultResolvers) {
         warn(
           at,
@@ -1070,7 +1172,7 @@ export function validate(profile: Profile): Issue[] {
     const { server, error } = customDnsServer(r.custom, dnsRuleTag(i), null);
     if (error) err(at, `DNS 服务器：${error}（暂不写入配置）`);
     else if (server!.detour === "direct") err(at, "detour 不能是 direct：不写 detour 就是直连访问");
-    else if (typeof server!.detour === "string" && !outboundTags.has(server!.detour)) err(at, `detour 指向的「${server!.detour}」不存在`);
+    else if (typeof server!.detour === "string" && server!.detour && !outboundTags.has(server!.detour)) err(at, `detour 指向的「${server!.detour}」不存在`);
     else if (tailnetTags.has(String(server!.detour))) warn(at, `经 tailnet「${server!.detour}」的内网域名，服务器选「tailnet ${server!.detour} 的 DNS」更合适：它用 tailnet 自己的 DNS 设置`);
   });
   // Groups containing each other (directly or through other groups) would never resolve.
@@ -1111,8 +1213,12 @@ export function validate(profile: Profile): Issue[] {
   if (proxy.invalid.length) err(ROUTING, `代理域名或 IP 格式不正确：${describeInvalid(proxy.invalid)}`);
   if (s.clashController.trim() && !s.clashSecret) warn(SETTINGS, "Clash API 已开启但没有设置 secret");
   if (s.remoteDns.provider === "custom") {
-    const { error } = customDnsServer(s.remoteDns.custom);
+    const { server, error } = customDnsServer(s.remoteDns.custom);
     if (error) err(SETTINGS, `自定义代理 DNS 服务器：${error}（暂时改用 Google）`);
+    else if (server!.detour === "direct") err(SETTINGS, "自定义代理 DNS 服务器：detour 不能是 direct");
+    else if (typeof server!.detour === "string" && server!.detour && !outboundTags.has(server!.detour)) {
+      err(SETTINGS, `自定义代理 DNS 服务器：detour 指向的「${server!.detour}」不存在`);
+    }
   }
   return issues;
 }

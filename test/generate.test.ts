@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { generateConfig, jsonErrorOffset, nodeObject, parseDomainList, parseJsonc, parseRuleList, stripComments, validate } from "../src/generate";
+import { canonicalSource, resolveRuleSet, searchRuleSets } from "../src/rule-sets";
 import { blueprintProfile, newDnsRule, newGroup, newNode, newRule, newTailnet } from "../src/defaults";
 import { normalizeProfile } from "../src/storage";
 import { TEMPLATES, NODE_TYPES } from "../src/templates";
@@ -131,12 +132,24 @@ describe("DNS", () => {
     }
   });
 
-  it("sends no ECS by default, and the configured subnet only to the remote resolver", () => {
+  it("sends no ECS by default, and the configured subnet to every remote DNS rule only", () => {
     expect(JSON.stringify(rules)).not.toContain("client_subnet");
     const p = blueprintProfile();
     p.settings.clientSubnet = "203.0.113.0/24";
     const withEcs = gen(p).dns.rules.filter((r: any) => r.client_subnet);
     expect(withEcs.map((r: any) => r.server)).toEqual(["remote"]);
+
+    // Custom proxy domains, routing rule domains and DNS rules targeting remote also carry ECS.
+    p.settings.proxyRules = ["blocked.example"];
+    p.settings.dnsRules = [
+      newDnsRule({ server: "remote", lines: ["force-remote.example"] }),
+      newDnsRule({ server: "local", lines: ["force-local.example"] }),
+    ];
+    const allDnsRules: any[] = gen(p).dns.rules;
+    const remoteRules = allDnsRules.filter((r) => r.server === "remote");
+    expect(remoteRules).toHaveLength(3);
+    expect(remoteRules.every((r) => r.client_subnet === "203.0.113.0/24")).toBe(true);
+    expect(allDnsRules.filter((r) => r.client_subnet && r.server !== "remote")).toEqual([]);
   });
 
   it("Direct mode never depends on the proxy", () => {
@@ -195,7 +208,7 @@ describe("DNS", () => {
     ["quad9", "tls", { type: "tls", server: "9.9.9.9", server_port: 853, tls: { enabled: true, server_name: "dns.quad9.net" } }],
   ] as const)("remote resolver %s over %s", (provider, protocol, expected) => {
     const p = blueprintProfile();
-    p.settings.remoteDns = { provider, protocol };
+    p.settings.remoteDns = { ...p.settings.remoteDns, provider, protocol };
     const server = gen(p).dns.servers.find((s: any) => s.tag === "remote");
     expect(server).toEqual({ ...expected, tag: "remote", detour: "proxy" });
   });
@@ -508,6 +521,11 @@ describe("custom direct domains", () => {
     expect(reason("domain_regex:(a)\\1")).toContain("反向引用");
     expect(reason("domain_regex:Upper")).toContain("小写");
     expect(reason("domain_regex:(?i)OK")).toBeUndefined();
+    expect(reason("domain_regex:^(?i)OK")).toBeUndefined();
+    expect(reason("domain_regex:(?i:OK)")).toBeUndefined();
+    expect(reason("domain_regex:foo(?i-s)bar")).toBeUndefined();
+    expect(reason("domain_regex:(?-)foo")).toBe("正则语法有误");
+    expect(reason("domain_regex:\\\\1")).toBeUndefined();
     expect(reason("domain_regex:(?P<n>x)\\pL")).toBeUndefined();
     expect(reason("domain_keyword:a b")).toContain("关键字");
     expect(reason("domain:")).toBe("前缀后面缺少域名");
@@ -641,13 +659,25 @@ describe("custom proxy domains and IPs", () => {
     expect(walk(rules, { mode: "GFWList", qtype: "A", customProxy: true, customDirect: true })).toEqual({ evaluated: [], final: "route:local" });
   });
 
-  it("parses IPv4, IPv6 and bare addresses", () => {
-    expect(parseRuleList("1.2.3.4\n1.2.3.0/24\n::1\nfe80::/10\n300.1.1.1\n1.2.3.4/33")).toEqual({
+  it("parses IPv4, IPv6 and bare addresses, rejecting malformed ones", () => {
+    expect(
+      parseRuleList(
+        "1.2.3.4\n1.2.3.0/24\n::1\n::/0\nfe80::/10\n::ffff:192.0.2.1\n1:2:3:4:5:6:7:8\n01.02.03.04\n300.1.1.1\n1.2.3.4/33\n1.2.3.0/08\n:\n:::\n1:2:3\n12345::1\n1:2:3:4:5:6:7::8\n1::2.3",
+      ),
+    ).toEqual({
       domains: { domain: [], domain_suffix: [], domain_keyword: [], domain_regex: [] },
-      cidrs: ["1.2.3.4/32", "1.2.3.0/24", "::1/128", "fe80::/10"],
+      cidrs: ["1.2.3.4/32", "1.2.3.0/24", "::1/128", "::/0", "fe80::/10", "::ffff:192.0.2.1/128", "1:2:3:4:5:6:7:8/128"],
       invalid: [
+        { entry: "01.02.03.04", reason: "IP 地址或网段格式不正确" },
         { entry: "300.1.1.1", reason: "IP 地址或网段格式不正确" },
         { entry: "1.2.3.4/33", reason: "IP 地址或网段格式不正确" },
+        { entry: "1.2.3.0/08", reason: "IP 地址或网段格式不正确" },
+        { entry: ":", reason: "IP 地址或网段格式不正确" },
+        { entry: ":::", reason: "IP 地址或网段格式不正确" },
+        { entry: "1:2:3", reason: "IP 地址或网段格式不正确" },
+        { entry: "12345::1", reason: "IP 地址或网段格式不正确" },
+        { entry: "1:2:3:4:5:6:7::8", reason: "IP 地址或网段格式不正确" },
+        { entry: "1::2.3", reason: "IP 地址或网段格式不正确" },
       ],
     });
   });
@@ -763,9 +793,15 @@ describe("rules", () => {
     expect(walk(dns, { mode: "GFWList", qtype: "A", ruleDomain: true, customDirect: true }).final).toBe("route:local");
   });
 
-  it("adds no DNS rule-set for IP-only rules", () => {
+  it("adds no DNS rule-set for IP-only rules, or dead proxy sets for direct-only rules", () => {
     const cfg = gen(setup(["192.0.2.0/24"]));
     expect(cfg.route.rule_set.some((r: any) => r.tag === "custom-rule-domains")).toBe(false);
+
+    const directOnly = blueprintProfile();
+    directOnly.settings.rules = [newRule({ outbound: "direct", lines: ["direct.example", "240e::/20"] })];
+    const directCfg = gen(directOnly);
+    expect(directCfg.route.rule_set.some((r: any) => r.tag === "custom-rule-domains")).toBe(false);
+    expect(directCfg.route.rule_set.some((r: any) => r.tag === "custom-rule-ips")).toBe(false);
   });
 
   it("leaves out rules with no exit, a deleted exit, an empty group or no entries, and says why", () => {
@@ -896,6 +932,13 @@ describe("rule-sets in rules", () => {
     // The unknown name is still written: the bundled list may be older than the repository.
     expect(remote(gen(p), "geosite-no-such-list")).toBeTruthy();
     expect(validate(setup([ref("geoip-us")])).filter((i) => i.section === "routing")).toEqual([]);
+  });
+
+  it("handles malformed percent-encoding, GitHub query strings, and prefixed region searches", () => {
+    expect(resolveRuleSet({ source: "https://x.example/100%bad.srs", content: "domain" })).toEqual({ problem: "链接编码格式不正确" });
+    expect(canonicalSource("https://github.com/SagerNet/sing-geosite/blob/rule-set/geosite-openai.srs?raw=1")).toBe("geosite-openai");
+    expect(canonicalSource("https://github.com/someone/rules/blob/main/ai.srs?raw=1#L1")).toBe("https://raw.githubusercontent.com/someone/rules/main/ai.srs");
+    expect(searchRuleSets("geoip-美国").map((x) => x.source)).toContain("geoip-us");
   });
 
   it("loads rules saved before rule-sets existed", () => {
@@ -1089,6 +1132,16 @@ describe("Tailscale", () => {
     expect(msgs).toContain("没有填出口节点");
   });
 
+  it("drops broken tailnets everywhere so no DNS, route or proxy rule references a missing endpoint", () => {
+    const broken = newTailnet({ tag: "broken", endpoint: "{ nope", magicDns: true, asProxy: true, routes: ["10.9.0.0/16"] });
+    const p = withTailnets(broken);
+    p.settings.dnsRules = [newDnsRule({ server: "tailnet", tailnet: broken.id, lines: ["corp.example.com"] })];
+    const cfg = gen(p);
+    expect(JSON.stringify(cfg)).not.toContain('"broken"');
+    expect(JSON.stringify(cfg)).not.toContain('"broken-dns"');
+    expect(validate(p).find((i) => i.id === p.settings.dnsRules[0].id)?.detail).toContain("端点配置有错误");
+  });
+
   it("parses JSON with comments but keeps // inside strings", () => {
     expect(parseJsonc('{ // c\n "u": "https://x//y", /* block */ "n": 1 }')).toEqual({ u: "https://x//y", n: 1 });
   });
@@ -1205,13 +1258,44 @@ describe("nodes", () => {
 });
 
 describe("validate", () => {
-  it("flags duplicate tags, including clashes with reserved ones", () => {
+  it("flags duplicate tags, including clashes with reserved ones, without spurious duplicate empty tags", () => {
     const p = blueprintProfile();
     p.nodes[1].tag = p.nodes[0].tag;
-    p.nodes.push(newNode({ tag: "direct" }));
+    p.nodes.push(newNode({ tag: "direct" }), newNode({ tag: "" }), newNode({ tag: "" }));
     const msgs = validate(p).map((i) => i.message).join("\n");
     expect(msgs).toContain(`标签重复：${p.nodes[0].tag}`);
     expect(msgs).toContain("标签 direct 是生成器自己用的，请换一个");
+    expect(msgs).not.toContain("标签重复：\n");
+    expect(validate(p).some((i) => i.detail === "标签重复：")).toBe(false);
+  });
+
+  it("catches node detour cycles, self-detour, direct detour, invalid urltest fields, and bad custom remote DNS detour", () => {
+    const p = blueprintProfile();
+    p.nodes = [
+      newNode({ tag: "a", body: '{"type":"trojan","server":"a.example.org","server_port":443,"password":"p","detour":"b"}' }),
+      newNode({ tag: "b", body: '{"type":"trojan","server":"b.example.org","server_port":443,"password":"p","detour":"a"}' }),
+      newNode({ tag: "self", body: '{"type":"trojan","server":"c.example.org","server_port":443,"password":"p","detour":"self"}' }),
+      newNode({ tag: "dir", body: '{"type":"trojan","server":"d.example.org","server_port":443,"password":"p","detour":"direct"}' }),
+    ];
+    const empty = newGroup({ tag: "empty" });
+    const badUrl = newGroup({ tag: "ut", type: "urltest", members: [p.nodes[0].id], interval: "0s", tolerance: Number.NaN, testUrl: "not-a-url" });
+    const okDuration = newGroup({ tag: "ut-ok", type: "urltest", members: [p.nodes[0].id], interval: "1m30s" });
+    p.groups = [empty, badUrl, okDuration];
+    p.settings.dnsRules = [newDnsRule({ custom: '{"type":"udp","server":"10.0.0.53","detour":"empty"}', lines: ["a.example"] })];
+    p.settings.remoteDns = { provider: "custom", protocol: "tls", custom: '{"type":"udp","server":"10.0.0.53","detour":"missing"}' };
+    const msgs = validate(p).map((i) => i.message).join("\n");
+    expect(msgs).toContain("节点「a」：和其他节点的 detour 形成了循环");
+    expect(msgs).toContain("节点「b」：和其他节点的 detour 形成了循环");
+    expect(msgs).toContain("节点「self」：detour 不能指向自己");
+    expect(msgs).toContain("节点「dir」：detour 不能是 direct");
+    expect(msgs).toContain("测速间隔「0s」格式不对");
+    expect(msgs).toContain("测速地址「not-a-url」不是有效的 http/https 链接");
+    expect(msgs).toContain("容差必须是非负整数");
+    expect(msgs).not.toContain("测速间隔「1m30s」");
+    expect(msgs).toContain("DNS 规则 1：detour 指向的「empty」不存在");
+    expect(msgs).toContain("自定义代理 DNS 服务器：detour 指向的「missing」不存在");
+    // NaN tolerance falls back to default instead of emitting null.
+    expect(gen(p).outbounds.find((o: any) => o.tag === "ut").tolerance).toBe(50);
   });
 
   it("flags a malformed ECS subnet and proxy list entries", () => {

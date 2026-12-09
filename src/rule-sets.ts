@@ -30,8 +30,8 @@ export interface ResolvedRuleSet {
 
 const NAME_RE = /^(geosite|geoip)-([a-z0-9][a-z0-9!@._-]*)$/;
 const SAGERNET_URL_RE = /^https:\/\/raw\.githubusercontent\.com\/SagerNet\/sing-(geosite|geoip)\/(?:refs\/heads\/)?rule-set\/((?:geosite|geoip)-[^/?#]+)\.srs$/i;
-/** github.com page of a file, as copied from the browser: blob → raw. */
-const GITHUB_BLOB_RE = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:blob|raw)\/(.+)$/i;
+/** github.com page of a file, as copied from the browser: blob → raw (dropping query/hash). */
+const GITHUB_BLOB_RE = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^?#]+)(?:[?#].*)?$/i;
 
 /** The text as typed, made canonical: `geosite:openai`, `geosite-openai.srs`, SagerNet links → `geosite-openai`; github.com pages → raw links. */
 export function canonicalSource(text: string): string {
@@ -71,7 +71,13 @@ export function resolveRuleSet(ref: RuleSetRef): ResolvedRuleSet | { problem: st
       return { problem: "链接格式不正确" };
     }
     if (url.protocol !== "https:" && url.protocol !== "http:") return { problem: "只支持 http 和 https 链接" };
-    const file = decodeURIComponent(url.pathname.split("/").pop() ?? "");
+    const rawFile = url.pathname.split("/").pop() ?? "";
+    let file = rawFile;
+    try {
+      file = decodeURIComponent(rawFile);
+    } catch {
+      return { problem: "链接编码格式不正确" };
+    }
     if (!file) return { problem: "链接要指向规则集文件，例如 …/my-list.srs" };
     const stem = file.replace(/\.(srs|json)$/i, "");
     return {
@@ -127,6 +133,7 @@ export function searchRuleSets(query: string, limit = 8): RuleSetSuggestion[] {
   const q = canonicalSource(query);
   if (!q || q.includes("://")) return [];
   const bare = q.replace(/^(geosite|geoip)-/, "");
+  const labelQuery = query.trim().replace(/^(?:geosite|geoip)[-:]?/i, "");
   const scored = suggestions().flatMap((x) => {
     const name = x.source.slice(x.kind.length + 1);
     const score =
@@ -136,7 +143,7 @@ export function searchRuleSets(query: string, limit = 8): RuleSetSuggestion[] {
           ? 1
           : x.source.includes(q) || name.includes(bare)
             ? 2
-            : x.label?.includes(query.trim())
+            : labelQuery && x.label?.includes(labelQuery)
               ? 1
               : -1;
     // A typed prefix keeps to its kind.

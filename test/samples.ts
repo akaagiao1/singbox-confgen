@@ -118,7 +118,7 @@ export function sampleProfiles(): { name: string; profile: Profile }[] {
     for (const protocol of ["tls", "https"] as const) {
       const p = blueprintProfile();
       p.nodes = [newNode({ tag: "hy2", body: filledBody("hysteria2") })];
-      p.settings.remoteDns = { provider, protocol };
+      p.settings.remoteDns = { ...p.settings.remoteDns, provider, protocol };
       samples.push({ name: `dns-${provider}-${protocol}`, profile: p });
     }
   }

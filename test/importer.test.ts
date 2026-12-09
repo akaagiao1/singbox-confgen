@@ -237,4 +237,44 @@ describe("fitting an import into a profile", () => {
     expect(fitted.nodes).toEqual(clean.nodes);
     expect(fitted.renamed).toEqual([]);
   });
+
+  it("renames all generator-reserved tags and keeps detours pointing at the original tag on duplicates", () => {
+    const imported = importSingBoxConfig(
+      JSON.stringify({
+        outbounds: [
+          { type: "trojan", tag: "local", server: "a.example.org", server_port: 443, password: "p" },
+          { type: "trojan", tag: "remote", server: "b.example.org", server_port: 443, password: "p" },
+          { type: "trojan", tag: "tun-in", server: "c.example.org", server_port: 443, password: "p" },
+          { type: "shadowtls", tag: "us", server: "d.example.org", server_port: 443, version: 3, password: "p" },
+          { type: "trojan", tag: "us", server: "e.example.org", server_port: 443, password: "p" },
+          { type: "shadowsocks", tag: "exit", server: "f.example.org", server_port: 443, method: "aes-128-gcm", password: "p", detour: "us" },
+        ],
+      }),
+    );
+    const f = fitImport(imported);
+    expect(f.nodes.map((n) => n.tag)).toEqual(["local-2", "remote-2", "tun-in-2", "us", "us-2", "exit"]);
+    // First "us" kept its tag, so detour: "us" must still point to "us", not the renamed duplicate "us-2".
+    expect(JSON.parse(f.nodes[5].body).detour).toBe("us");
+    const base = sample("full-apple");
+    expect(issues({ ...base, nodes: f.nodes, groups: [], settings: { ...base.settings, tailnets: [] } }).filter((i) => i.level === "error")).toEqual([]);
+  });
+
+  it("prunes nested empty groups and clears dangling defaultMember", () => {
+    const res = importSingBoxConfig(
+      JSON.stringify({
+        outbounds: [
+          { type: "selector", tag: "outer", outbounds: ["inner"], default: "inner" },
+          { type: "selector", tag: "inner", outbounds: ["direct"] },
+          { type: "selector", tag: "mixed", outbounds: ["inner", "a"], default: "inner" },
+          { type: "urltest", tag: "zero", outbounds: ["a"], interval: "0s" },
+          { type: "trojan", tag: "a", server: "a.example.org", server_port: 443, password: "p" },
+          { type: "direct", tag: "direct" },
+        ],
+      }),
+    );
+    expect(res.groups.map((g) => g.tag)).toEqual(["mixed", "zero"]);
+    expect(res.groups[0].members).toEqual([res.nodes[0].id]);
+    expect(res.groups[0].defaultMember).toBe("");
+    expect(res.groups[1].interval).toBe("0s");
+  });
 });

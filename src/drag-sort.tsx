@@ -102,7 +102,8 @@ export function useDragSort(ids: string[], onReorder: (ids: string[]) => void) {
   useEffect(() => () => cleanup.current?.(), []);
 
   /** Follow the pointer until release. Listeners go on synchronously so a fast drag isn't missed. */
-  const start = (id: string, pointerY: number) => {
+  const start = (id: string, pointerId: number, pointerY: number) => {
+    cleanup.current?.();
     const row = rows.current.get(id);
     if (!row) return;
     drag.current = { id, grab: pointerY - layoutTop(row), pointerY };
@@ -126,6 +127,7 @@ export function useDragSort(ids: string[], onReorder: (ids: string[]) => void) {
       follow();
     };
     const onMove = (e: globalThis.PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
       drag.current!.pointerY = e.clientY;
       reposition();
     };
@@ -159,8 +161,9 @@ export function useDragSort(ids: string[], onReorder: (ids: string[]) => void) {
       cancelAnimationFrame(frame);
       [body.userSelect, body.cursor] = saved;
       window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", stop);
-      window.removeEventListener("pointercancel", stop);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("blur", stop);
       cleanup.current = null;
       drag.current = null;
       // Settle into the slot.
@@ -171,11 +174,15 @@ export function useDragSort(ids: string[], onReorder: (ids: string[]) => void) {
       }
       setDragging(null);
     };
+    const onUp = (e: globalThis.PointerEvent) => {
+      if (e.pointerId === pointerId) stop();
+    };
     body.userSelect = "none";
     body.cursor = "grabbing";
     window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", stop);
-    window.addEventListener("pointercancel", stop);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("blur", stop);
     cleanup.current = stop;
     setDragging(id);
   };
@@ -192,7 +199,7 @@ export function useDragSort(ids: string[], onReorder: (ids: string[]) => void) {
       onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
         if (e.button !== 0) return;
         e.preventDefault();
-        start(id, e.clientY);
+        start(id, e.pointerId, e.clientY);
       },
       onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => {
         if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;

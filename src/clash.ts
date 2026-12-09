@@ -20,9 +20,12 @@ const pretty = (o: Json) => JSON.stringify(o, null, 2);
 const list = (v: unknown): any[] => (v === undefined || v === null || v === "" ? [] : Array.isArray(v) ? v : [v]);
 /** Drops undefined fields so the node JSON only shows what was set. */
 const clean = (o: Json): Json => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+/** Coerce YAML values (e.g. unquoted numeric passwords or short IDs) to strings. */
+const str = (v: unknown): string | undefined => (v === undefined || v === null || v === "" ? undefined : String(v));
 const int = (v: unknown): number | undefined => {
-  const n = typeof v === "number" ? v : parseInt(String(v ?? ""), 10);
-  return Number.isFinite(n) ? n : undefined;
+  if (typeof v === "number") return Number.isInteger(v) ? v : undefined;
+  const s = String(v ?? "").trim();
+  return /^-?\d+$/.test(s) ? Number(s) : undefined;
 };
 /** `a,b` or a list, as a list of trimmed strings. */
 const strings = (v: unknown): string[] =>
@@ -46,11 +49,12 @@ function millis(v: unknown): string | undefined {
 }
 /** Bandwidth in Mbps; mihomo takes `100`, `"100 Mbps"` or `"1 Gbps"`. */
 function mbps(v: unknown): number | undefined {
-  if (typeof v === "number") return v;
+  if (typeof v === "number") return Number.isFinite(v) && v > 0 ? Math.max(1, Math.round(v)) : undefined;
   const m = /^\s*(\d+(?:\.\d+)?)\s*([KMGT]?)(?:bps)?\s*$/i.exec(String(v ?? ""));
   if (!m) return undefined;
   const scale: Record<string, number> = { "": 1, K: 0.001, M: 1, G: 1000, T: 1_000_000 };
-  return Math.max(1, Math.round(Number(m[1]) * scale[m[2].toUpperCase()]));
+  const val = Number(m[1]) * scale[m[2].toUpperCase()];
+  return val > 0 ? Math.max(1, Math.round(val)) : undefined;
 }
 
 const UTLS = ["chrome", "firefox", "edge", "safari", "360", "qq", "ios", "android", "random", "randomized"];
@@ -92,7 +96,7 @@ function ech(o: Json): Json | undefined {
     config: config.length
       ? config[0].startsWith("-----") ? config : ["-----BEGIN ECH CONFIGS-----", ...config, "-----END ECH CONFIGS-----"]
       : undefined,
-    query_server_name: o["query-server-name"] || undefined,
+    query_server_name: str(o["query-server-name"]),
   });
 }
 
@@ -106,14 +110,14 @@ function tls(p: Json, on: boolean, ignored: Set<string>): Json | undefined {
   const alpn = strings(p.alpn);
   return clean({
     enabled: true,
-    server_name: p.servername || p.sni || undefined,
+    server_name: str(p.servername) ?? str(p.sni),
     insecure: p["skip-cert-verify"] ? true : undefined,
     alpn: alpn.length ? alpn : undefined,
     certificate: p["ca-str"] ? [String(p["ca-str"])] : undefined,
-    certificate_path: p.ca ? String(p.ca) : undefined,
+    certificate_path: str(p.ca),
     utls,
     reality: reality
-      ? clean({ enabled: true, public_key: reality["public-key"], short_id: reality["short-id"] || undefined })
+      ? clean({ enabled: true, public_key: str(reality["public-key"]), short_id: str(reality["short-id"]) })
       : undefined,
     ech: ech(p["ech-opts"]),
   });
@@ -144,11 +148,11 @@ function transport(p: Json): Json | undefined {
       let earlyData = int(o["max-early-data"]);
       let earlyHeader = o["early-data-header-name"] || undefined;
       // `?ed=2048` in the path is Xray's way of asking for early data.
-      const ed = path ? /[?&]ed=(\d+)/.exec(path) : null;
+      const ed = path ? /[?&]ed=(\d+)(?=&|$)/.exec(path) : null;
       if (path && ed) {
         earlyData = Number(ed[1]);
         earlyHeader = "Sec-WebSocket-Protocol";
-        path = path.replace(/([?&])ed=\d+&?/, "$1").replace(/[?&]$/, "");
+        path = path.replace(/([?&])ed=\d+(?:&|$)/, "$1").replace(/[?&]$/, "");
       }
       if (o["v2ray-http-upgrade"]) {
         return clean({ type: "httpupgrade", path, host: hostHeader(o.headers)[0], headers: headers(o.headers, ["host"]) });
@@ -194,12 +198,14 @@ function multiplex(smux: Json | undefined): Json | undefined {
   });
 }
 
-/** mihomo's `443,8000-9000` as sing-box's `["443:443", "8000:9000"]`. */
+/** mihomo's `443,8000-9000` (or `8000:9000`) as sing-box's `["443:443", "8000:9000"]`. */
 function ports(v: unknown): string[] | undefined {
-  const out = strings(v).map((r) => {
-    const [a, b = a] = r.split("-").map((x) => x.trim());
-    return `${a}:${b}`;
-  });
+  const out = strings(v)
+    .map((r) => {
+      const [a, b = a] = r.split(/[-:]/).map((x) => x.trim());
+      return a && b ? `${a}:${b}` : "";
+    })
+    .filter(Boolean);
   return out.length ? out : undefined;
 }
 
@@ -218,8 +224,8 @@ function shadowsocks(p: Json, ignored: Set<string>): Converted {
   const body: Json = {
     type: "shadowsocks",
     ...server(p),
-    method: p.cipher,
-    password: p.password,
+    method: str(p.cipher),
+    password: str(p.password),
     ...udp(p),
     udp_over_tcp: udpOverTcp(p),
     multiplex: multiplex(p.smux),
@@ -245,14 +251,15 @@ function shadowsocks(p: Json, ignored: Set<string>): Converted {
       // ShadowTLS is a separate outbound in sing-box: it dials the server and Shadowsocks runs over it.
       const tag = `${p.name}-shadowtls`;
       const fingerprint = String(p["client-fingerprint"] ?? "").toLowerCase();
+      const version = int(opts.version) ?? 2;
       const helper = clean({
         type: "shadowtls",
         ...server(p),
-        version: int(opts.version) ?? 2,
-        password: opts.version === 1 ? undefined : opts.password,
+        version,
+        password: version === 1 ? undefined : str(opts.password),
         tls: clean({
           enabled: true,
-          server_name: opts.host || undefined,
+          server_name: str(opts.host),
           insecure: p["skip-cert-verify"] ? true : undefined,
           alpn: strings(opts.alpn).length ? strings(opts.alpn) : undefined,
           utls: UTLS.includes(fingerprint) ? { enabled: true, fingerprint } : undefined,
@@ -277,12 +284,12 @@ function convertProxy(p: Json, ignored: Set<string>): Converted {
       return single({
         type: "vmess",
         ...server(p),
-        uuid: p.uuid,
-        security: p.cipher && p.cipher !== "auto" ? p.cipher : undefined,
+        uuid: str(p.uuid),
+        security: p.cipher && p.cipher !== "auto" ? String(p.cipher) : undefined,
         alter_id: int(p.alterId) || undefined,
         global_padding: p["global-padding"] ? true : undefined,
         authenticated_length: p["authenticated-length"] ? true : undefined,
-        packet_encoding: p["packet-encoding"] || (p.xudp ? "xudp" : undefined),
+        packet_encoding: str(p["packet-encoding"]) ?? (p.xudp ? "xudp" : undefined),
         ...udp(p),
         tls: tls(p, !!p.tls || p.network === "h2", ignored),
         transport: transport(p),
@@ -294,9 +301,9 @@ function convertProxy(p: Json, ignored: Set<string>): Converted {
       return single({
         type: "vless",
         ...server(p),
-        uuid: p.uuid,
-        flow: p.flow || undefined,
-        packet_encoding: p["packet-encoding"] || (p.xudp ? "xudp" : undefined),
+        uuid: str(p.uuid),
+        flow: str(p.flow),
+        packet_encoding: str(p["packet-encoding"]) ?? (p.xudp ? "xudp" : undefined),
         ...udp(p),
         tls: tls(p, !!p.tls || !!p["reality-opts"] || p.network === "h2", ignored),
         transport: transport(p),
@@ -308,7 +315,7 @@ function convertProxy(p: Json, ignored: Set<string>): Converted {
       return single({
         type: "trojan",
         ...server(p),
-        password: p.password,
+        password: str(p.password),
         ...udp(p),
         tls: tls(p, true, ignored),
         transport: transport(p),
@@ -322,10 +329,10 @@ function convertProxy(p: Json, ignored: Set<string>): Converted {
         ...server(p),
         server_ports: ports(p.ports),
         hop_interval: seconds(p["hop-interval"]),
-        auth_str: p["auth-str"] ?? p.auth_str,
+        auth_str: str(p["auth-str"] ?? p.auth_str),
         up_mbps: mbps(p.up),
         down_mbps: mbps(p.down),
-        obfs: p.obfs || undefined,
+        obfs: str(p.obfs),
         connection_receive_window: int(p["recv-window-conn"]),
         stream_receive_window: int(p["recv-window"]),
         disable_path_mtu_discovery: p["disable-mtu-discovery"] ? true : undefined,
@@ -340,8 +347,8 @@ function convertProxy(p: Json, ignored: Set<string>): Converted {
         hop_interval: seconds(p["hop-interval"]),
         up_mbps: mbps(p.up),
         down_mbps: mbps(p.down),
-        password: p.password,
-        obfs: p.obfs ? clean({ type: p.obfs, password: p["obfs-password"] }) : undefined,
+        password: str(p.password),
+        obfs: p.obfs ? clean({ type: str(p.obfs), password: str(p["obfs-password"]) }) : undefined,
         tls: tls(p, true, ignored),
         ...dial(p),
       });
@@ -350,10 +357,10 @@ function convertProxy(p: Json, ignored: Set<string>): Converted {
       return single({
         type: "tuic",
         ...server(p),
-        uuid: p.uuid,
-        password: p.password,
-        congestion_control: p["congestion-controller"] || undefined,
-        udp_relay_mode: p["udp-relay-mode"] || undefined,
+        uuid: str(p.uuid),
+        password: str(p.password),
+        congestion_control: str(p["congestion-controller"]),
+        udp_relay_mode: str(p["udp-relay-mode"]),
         udp_over_stream: p["udp-over-stream"] ? true : undefined,
         zero_rtt_handshake: p["reduce-rtt"] ? true : undefined,
         heartbeat: millis(p["heartbeat-interval"]),
@@ -366,7 +373,7 @@ function convertProxy(p: Json, ignored: Set<string>): Converted {
       return single({
         type: "anytls",
         ...server(p),
-        password: p.password,
+        password: str(p.password),
         idle_session_check_interval: seconds(p["idle-session-check-interval"]),
         idle_session_timeout: seconds(p["idle-session-timeout"]),
         min_idle_session: int(p["min-idle-session"]),
@@ -378,10 +385,10 @@ function convertProxy(p: Json, ignored: Set<string>): Converted {
       return single({
         type: "snell",
         ...server(p),
-        psk: p.psk,
+        psk: str(p.psk),
         version: int(p.version),
-        obfs_mode: p["obfs-opts"]?.mode || undefined,
-        obfs_host: p["obfs-opts"]?.host || undefined,
+        obfs_mode: str(p["obfs-opts"]?.mode),
+        obfs_host: str(p["obfs-opts"]?.host),
         ...udp(p),
         ...dial(p),
       });
@@ -391,8 +398,8 @@ function convertProxy(p: Json, ignored: Set<string>): Converted {
         type: "socks",
         ...server(p),
         version: "5",
-        username: p.username || undefined,
-        password: p.password || undefined,
+        username: str(p.username),
+        password: str(p.password),
         ...udp(p),
         ...dial(p),
       });
@@ -400,22 +407,22 @@ function convertProxy(p: Json, ignored: Set<string>): Converted {
       return single({
         type: "http",
         ...server(p),
-        username: p.username || undefined,
-        password: p.password || undefined,
+        username: str(p.username),
+        password: str(p.password),
         headers: headers(p.headers),
         tls: tls(p, !!p.tls, ignored),
         ...dial(p),
       });
     case "ssh": {
-      const key = p["private-key"] ? String(p["private-key"]) : undefined;
+      const key = str(p["private-key"]);
       return single({
         type: "ssh",
         ...server(p),
-        user: p.username || undefined,
-        password: p.password || undefined,
+        user: str(p.username),
+        password: str(p.password),
         // mihomo takes either the key itself or a path, telling them apart the same way.
         ...(key ? (key.includes("PRIVATE KEY") ? { private_key: key } : { private_key_path: key }) : {}),
-        private_key_passphrase: p["private-key-passphrase"] || undefined,
+        private_key_passphrase: str(p["private-key-passphrase"]),
         host_key: list(p["host-key"]).length ? list(p["host-key"]).map(String) : undefined,
         host_key_algorithms: list(p["host-key-algorithms"]).length ? list(p["host-key-algorithms"]).map(String) : undefined,
         ...dial(p),
@@ -452,21 +459,21 @@ function wireguard(p: Json): Json {
   const address = [cidr(p.ip, 32), cidr(p.ipv6, 128)].filter(Boolean);
   const peer = (x: Json, fallback: Json = {}) =>
     clean({
-      address: x.server ?? fallback.server,
+      address: str(x.server ?? fallback.server),
       port: int(x.port ?? fallback.port),
-      public_key: x["public-key"] ?? fallback["public-key"],
-      pre_shared_key: x["pre-shared-key"] ?? fallback["pre-shared-key"],
-      allowed_ips: list(x["allowed-ips"]).length ? list(x["allowed-ips"]) : ALL_IPS,
+      public_key: str(x["public-key"] ?? fallback["public-key"]),
+      pre_shared_key: str(x["pre-shared-key"] ?? fallback["pre-shared-key"]),
+      allowed_ips: list(x["allowed-ips"]).length ? list(x["allowed-ips"]).map(String) : ALL_IPS,
       persistent_keepalive_interval: int(x["persistent-keepalive"] ?? fallback["persistent-keepalive"]),
       reserved: reserved(x.reserved ?? fallback.reserved),
     });
   const peers = list(p.peers).length ? list(p.peers).map((x) => peer(x, p)) : [peer(p)];
-  if (peers.some((x) => !x.address || !x.port)) unsupported("缺少 server");
+  if (peers.some((x) => !x.address || !x.port || x.port <= 0 || x.port > 65535)) unsupported("缺少 server 或端口无效");
   const { tcp_fast_open: _t, tcp_multi_path: _m, ...rest } = dial(p);
   return clean({
     type: "wireguard",
-    address,
-    private_key: p["private-key"],
+    address: address.length ? address : undefined,
+    private_key: str(p["private-key"]),
     mtu: int(p.mtu),
     peers,
     ...rest,
@@ -491,8 +498,10 @@ function goRegexps(v: unknown): RegExp[] {
     .split("`")
     .filter(Boolean)
     .map((src) => {
-      const i = /^\(\?i\)/.test(src);
-      return new RegExp(i ? src.slice(4) : src, i ? "i" : "");
+      // Handle `(?i)` anywhere (e.g. `^(?i)(HK|香港)`) and `(?i:...)` groups when no `(?-i)` appears.
+      const ci = !src.includes("(?-i") && /\(\?i[:)]/.test(src);
+      const body = ci ? src.replace(/\(\?i\)/g, "").replace(/\(\?i:/g, "(?:") : src;
+      return new RegExp(body, ci ? "i" : "");
     });
 }
 
@@ -517,7 +526,6 @@ export function importClashConfig(input: string | Json): ImportResult {
   const notes: string[] = [];
   const proxies: Json[] = list(config.proxies).filter((p) => p && typeof p === "object" && p.name !== undefined);
   const clashGroups: Json[] = list(config["proxy-groups"]).filter((g) => g && typeof g === "object" && g.name !== undefined);
-  const groupNames = new Set(clashGroups.map((g) => String(g.name)));
 
   // ---- nodes ----
   const nodes: ProxyNode[] = [];
@@ -651,10 +659,10 @@ export function importClashConfig(input: string | Json): ImportResult {
     const members: string[] = [];
     for (const n of names) {
       const id = byName.get(n)?.id ?? groupId.get(n);
-      if (id) {
+      if (id && id !== groups[i].id) {
         if (!members.includes(id)) members.push(id);
       } else if (BUILTIN.includes(n)) builtins.add(n);
-      else missing.add(n);
+      else if (id !== groups[i].id) missing.add(n);
     }
     groups[i].members = members;
   });

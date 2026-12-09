@@ -4,7 +4,7 @@
 // exception is domains sent to a tailnet's DNS, which become DNS rules to that tailnet.
 
 import { importClashConfig, isClashConfig } from "./clash";
-import { parseJsonc } from "./generate";
+import { RESERVED_TAGS, parseJsonc } from "./generate";
 import { decodeBase64, importShareLinks, importSip008, isSip008, shareLinks } from "./subscription";
 import { newDnsRule, newGroup, newNode, newTailnet } from "./defaults";
 import { ENDPOINT_TYPES, NODE_TYPES } from "./templates";
@@ -51,7 +51,7 @@ function shortDuration(v: unknown): string {
   const parts = [...v.matchAll(/(\d+(?:\.\d+)?)(h|ms|m|s|us|µs|ns)/g)];
   if (!parts.length || parts.map((p) => p[0]).join("") !== v) return v;
   const ms = parts.reduce((sum, [, n, unit]) => sum + Number(n) * UNIT_MS[unit], 0);
-  if (!Number.isInteger(ms)) return v;
+  if (!Number.isInteger(ms) || ms === 0) return v;
   for (const unit of ["h", "m", "s"]) if (ms % UNIT_MS[unit] === 0) return `${ms / UNIT_MS[unit]}${unit}`;
   return `${ms}ms`;
 }
@@ -184,11 +184,14 @@ export function importSingBoxConfig(text: string): ImportResult {
       if (dnsDomains.length) dnsRulesOut.push(newDnsRule({ server: "tailnet", tailnet: tailnet.id, lines: dnsDomains }));
       return tailnet;
     });
-  const tailnetDns = new Set(dnsServers.filter((s) => s.type === "tailscale").map((s) => s.tag));
-
   // ---- nodes ----
   // Resolvers that still exist after import: the generator's own servers.
-  const keptResolvers = new Set(["local", "remote", ...tailnets.map((t) => `${t.tag}-dns`)]);
+  const tailnetsWithDns = new Set(dnsRulesOut.map((r) => r.tailnet));
+  const keptResolvers = new Set([
+    "local",
+    "remote",
+    ...tailnets.filter((t) => t.magicDns || tailnetsWithDns.has(t.id)).map((t) => `${t.tag}-dns`),
+  ]);
   // WireGuard was an outbound before 1.11; the other endpoint types never were.
   const legacyWireguard = outbounds.filter((o) => o.type === "wireguard").map((o) => o.tag);
   const candidates = [
@@ -203,7 +206,7 @@ export function importSingBoxConfig(text: string): ImportResult {
   const dropped = new Set<string>();
   const nodes = candidates.map((o) => {
     const resolver = typeof o.domain_resolver === "string" ? o.domain_resolver : o.domain_resolver?.server;
-    if (resolver && !keptResolvers.has(resolver) && !tailnetDns.has(resolver)) dropped.add(resolver);
+    if (resolver && !keptResolvers.has(resolver)) dropped.add(resolver);
     return newNode({
       tag: o.tag,
       body: pretty(nodeBody(o, keptResolvers)),
@@ -229,29 +232,44 @@ export function importSingBoxConfig(text: string): ImportResult {
     ...imported.map((g) => [g.tag, g.id] as const),
   ]);
   const droppedMembers = new Set<string>();
-  const kept: ProxyGroup[] = [];
   userGroups.forEach((src, i) => {
     const g = imported[i];
     for (const tag of list(src.outbounds)) {
-      if (idOf.has(tag)) g.members.push(idOf.get(tag)!);
-      else droppedMembers.add(tag);
+      const id = idOf.get(tag);
+      if (id && id !== g.id) {
+        if (!g.members.includes(id)) g.members.push(id);
+      } else if (tag !== g.tag) {
+        droppedMembers.add(tag);
+      }
     }
-    if (src.type === "selector" && typeof src.default === "string" && idOf.has(src.default)) g.defaultMember = idOf.get(src.default)!;
+    if (src.type === "selector" && typeof src.default === "string") {
+      const defId = idOf.get(src.default);
+      if (defId && g.members.includes(defId)) g.defaultMember = defId;
+    }
     if (src.type === "urltest") {
       g.testUrl = src.url && src.url !== "https://www.gstatic.com/generate_204" ? src.url : "";
       const interval = shortDuration(src.interval);
       g.interval = interval !== "3m" ? interval : "";
       g.tolerance = typeof src.tolerance === "number" && src.tolerance !== 50 ? src.tolerance : null;
     }
-    if (g.members.length) kept.push(g);
-    else notes.push(`代理组「${g.tag}」没有可导入的成员，已跳过`);
   });
+  // Drop empty groups and references to them, which may empty outer groups in turn.
+  let kept = imported;
+  for (;;) {
+    const empty = new Set(kept.filter((g) => !g.members.length).map((g) => g.id));
+    if (!empty.size) break;
+    for (const g of kept.filter((g) => empty.has(g.id))) notes.push(`代理组「${g.tag}」没有可导入的成员，已跳过`);
+    kept = kept
+      .filter((g) => !empty.has(g.id))
+      .map((g) => ({
+        ...g,
+        members: g.members.filter((m) => !empty.has(m)),
+        defaultMember: empty.has(g.defaultMember) ? "" : g.defaultMember,
+      }));
+  }
   if (droppedMembers.size) notes.push(`代理组里引用的 ${[...droppedMembers].join("、")} 不是可导入的节点，已从组中去掉`);
   return { nodes, tailnets, groups: kept, dnsRules: dnsRulesOut, notes };
 }
-
-/** Outbound tags the generator always emits. */
-const RESERVED_TAGS = [...RESERVED_GROUPS, "direct"];
 
 export interface FittedImport {
   nodes: ProxyNode[];
@@ -264,35 +282,48 @@ export interface FittedImport {
 
 /**
  * Fit an import into a profile of its own. Nodes, tailnets and groups share one namespace with
- * the outbounds the generator adds, so a tag clashing with those or with an earlier incoming tag
+ * the tags the generator reserves, so a tag clashing with those or with an earlier incoming tag
  * is renamed (`auto` → `auto-2`), and detours to a renamed node follow it.
  */
 export function fitImport(result: ImportResult): FittedImport {
   const used = new Set(RESERVED_TAGS);
-  const renames = new Map<string, string>();
-  const fit = <T extends { tag: string }>(items: T[]): T[] =>
+  const keptOriginal = new Set<string>();
+  const detourRenames = new Map<string, string>();
+  const renamed: string[] = [];
+  const dnsRules = result.dnsRules ?? [];
+  const tailnetHasDns = (t: Tailnet) => t.magicDns || dnsRules.some((r) => r.server === "tailnet" && r.tailnet === t.id);
+  const fit = <T extends { tag: string }>(items: T[], extraReserved?: (x: T, tag: string) => string | undefined): T[] =>
     items.map((x) => {
       let tag = x.tag;
-      for (let i = 2; used.has(tag); i++) tag = `${x.tag}-${i}`;
+      for (let i = 2; used.has(tag) || (extraReserved?.(x, tag) !== undefined && used.has(extraReserved(x, tag)!)); i++) {
+        tag = `${x.tag}-${i}`;
+      }
       used.add(tag);
-      if (tag === x.tag) return x;
-      if (!renames.has(x.tag)) renames.set(x.tag, tag);
+      const extra = extraReserved?.(x, tag);
+      if (extra) used.add(extra);
+      if (tag === x.tag) {
+        keptOriginal.add(x.tag);
+        return x;
+      }
+      renamed.push(`${x.tag} → ${tag}`);
+      // Only redirect detours when no earlier item kept the original tag.
+      if (!keptOriginal.has(x.tag) && !detourRenames.has(x.tag)) detourRenames.set(x.tag, tag);
       return { ...x, tag };
     });
   const nodes = fit(result.nodes);
-  const tailnets = fit(result.tailnets);
+  const tailnets = fit(result.tailnets, (t, tag) => (tailnetHasDns(t) ? `${tag}-dns` : undefined));
   const groups = fit(result.groups);
   // Bodies come from the importer as plain JSON, so they can be parsed and rewritten as is.
   const follow = (json: string) => {
     const o = JSON.parse(json);
-    return typeof o.detour === "string" && renames.has(o.detour) ? pretty({ ...o, detour: renames.get(o.detour) }) : json;
+    return typeof o.detour === "string" && detourRenames.has(o.detour) ? pretty({ ...o, detour: detourRenames.get(o.detour) }) : json;
   };
   return {
     nodes: nodes.map((n) => ({ ...n, body: follow(n.body) })),
     tailnets: tailnets.map((t) => ({ ...t, endpoint: follow(t.endpoint) })),
     groups,
     // They point at tailnets by id, so renamed tags don't matter.
-    dnsRules: result.dnsRules ?? [],
-    renamed: [...renames].map(([from, to]) => `${from} → ${to}`),
+    dnsRules,
+    renamed,
   };
 }

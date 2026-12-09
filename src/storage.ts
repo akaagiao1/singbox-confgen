@@ -2,7 +2,7 @@ import type { DnsRule, Profile, ProxyGroup, ProxyNode, RouteRule, RuleSetRef, Ta
 import { legacyServersToNodes, type LegacyServer } from "./legacy";
 import { blueprintProfile, defaultSettings, newDnsRule, newGroup, newNode, newRule, newTailnet } from "./defaults";
 
-const KEY = "singbox-gen:profile";
+const stringArray = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
 /** Fill missing fields so older or hand-edited exports still load. */
 export function normalizeProfile(raw: unknown): Profile {
@@ -19,7 +19,16 @@ export function normalizeProfile(raw: unknown): Profile {
   return {
     version: 2,
     nodes: list.map((n) => newNode(n)),
-    groups: Array.isArray(groups) ? (groups as Partial<ProxyGroup>[]).map((g) => newGroup(g)) : [],
+    groups: Array.isArray(groups)
+      ? (groups as Partial<ProxyGroup>[]).map((g) => {
+          const group = newGroup(g);
+          return {
+            ...group,
+            members: stringArray(group.members),
+            tolerance: typeof group.tolerance === "number" && Number.isFinite(group.tolerance) ? group.tolerance : null,
+          };
+        })
+      : [],
     settings: normalizeSettings(settings ?? {}),
   };
 }
@@ -31,18 +40,26 @@ function normalizeSettings(raw: Record<string, unknown>): Profile["settings"] {
   // ahead of the others as they used to be.
   const moved: DnsRule[] = [];
   const tailnets = rawTailnets.map(({ dnsDomains, ...rest }) => {
-    const t = newTailnet(rest);
-    const lines = Array.isArray(dnsDomains) ? dnsDomains.filter((l): l is string => typeof l === "string") : [];
+    const t = newTailnet({ ...rest, ...(rest.routes !== undefined ? { routes: stringArray(rest.routes) } : {}) });
+    const lines = stringArray(dnsDomains);
     if (lines.some((l) => l.trim())) moved.push(newDnsRule({ server: "tailnet", tailnet: t.id, lines }));
     return t;
   });
-  const dnsRules = Array.isArray(raw.dnsRules) ? (raw.dnsRules as Partial<DnsRule>[]).map((r) => newDnsRule(r)) : [];
+  const dnsRules = Array.isArray(raw.dnsRules)
+    ? (raw.dnsRules as Partial<DnsRule>[]).map((r) => newDnsRule({ ...r, ...(r.lines !== undefined ? { lines: stringArray(r.lines) } : {}) }))
+    : [];
   return {
     ...base,
     ...raw,
     remoteDns: { ...base.remoteDns, ...((raw.remoteDns as object) ?? {}) },
+    directDomains: raw.directDomains !== undefined ? stringArray(raw.directDomains) : base.directDomains,
+    proxyRules: raw.proxyRules !== undefined ? stringArray(raw.proxyRules) : base.proxyRules,
     tailnets,
-    rules: Array.isArray(raw.rules) ? (raw.rules as Partial<RouteRule>[]).map((r) => newRule({ ...r, ruleSets: ruleSetRefs(r.ruleSets) })) : [],
+    rules: Array.isArray(raw.rules)
+      ? (raw.rules as Partial<RouteRule>[]).map((r) =>
+          newRule({ ...r, ...(r.lines !== undefined ? { lines: stringArray(r.lines) } : {}), ruleSets: ruleSetRefs(r.ruleSets) }),
+        )
+      : [],
     dnsRules: [...moved, ...dnsRules],
   } as Profile["settings"];
 }
@@ -90,11 +107,20 @@ export function normalizeStore(raw: unknown): Store {
     const only = newSavedProfile("默认", normalizeProfile(raw));
     return { activeId: only.id, profiles: [only] };
   }
-  const profiles = (r.profiles as Partial<SavedProfile>[]).map((p) => ({
-    id: typeof p.id === "string" && p.id ? p.id : uid(),
-    name: typeof p.name === "string" && p.name ? p.name : "未命名",
-    profile: normalizeProfile(p.profile),
-  }));
+  const profiles = (r.profiles as Partial<SavedProfile>[]).flatMap((p) => {
+    try {
+      return [
+        {
+          id: typeof p?.id === "string" && p.id ? p.id : uid(),
+          name: typeof p?.name === "string" && p.name ? p.name : "未命名",
+          profile: normalizeProfile(p?.profile),
+        },
+      ];
+    } catch {
+      // Skip a single corrupted profile rather than discarding the rest of the store.
+      return [];
+    }
+  });
   if (!profiles.length) return defaultStore();
   const activeId = profiles.some((p) => p.id === r.activeId) ? String(r.activeId) : profiles[0].id;
   return { activeId, profiles };

@@ -63,8 +63,13 @@ export function ImportDialog(props: {
     reset();
     props.onImport(result, name, source);
   };
-  const runFile = async (f: File) =>
-    run(await f.text(), f.name.replace(/\.[^.]*$/, "") || subName || "导入的配置", `从「${f.name}」`);
+  const runFile = async (f: File) => {
+    try {
+      run(await f.text(), f.name.replace(/\.[^.]*$/, "") || subName || "导入的配置", `从「${f.name}」`);
+    } catch {
+      setError(`无法读取文件「${f.name}」`);
+    }
+  };
 
   const pasteBox = (label: string) => (
     <Field>
@@ -137,7 +142,9 @@ export function ImportDialog(props: {
                 e.preventDefault();
                 setDragging(true);
               }}
-              onDragLeave={() => setDragging(false)}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+              }}
               onDrop={(e) => {
                 e.preventDefault();
                 setDragging(false);

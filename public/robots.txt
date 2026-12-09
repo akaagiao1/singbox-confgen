@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://sing-box-confgen.riverleaf.dev/sitemap.xml
+Sitemap: https://akaagiao1.github.io/singbox-confgen/sitemap.xml

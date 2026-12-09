@@ -101,6 +101,32 @@ describe("importing subscription content", () => {
     expect(() => importConfig("https://panel.example.org/api/v1/client/subscribe?token=abc")).toThrow(/不是订阅内容/);
     expect(() => importConfig("<!DOCTYPE html><html></html>")).toThrow(/网页/);
   });
+
+  it("handles edge cases: ? in legacy ss fragment, uppercase security, base64 wg reserved, colon hy2 ports, name collisions", () => {
+    const res = importConfig(
+      [
+        `ss://${b64("aes-128-gcm:pw@ss.example.org:8388")}#HK?01`,
+        `vless://${UUID}@vl.example.org:443?security=TLS&sni=vl.example.org&type=tcp&headerType=HTTP&host=cdn.example.org#VL`,
+        `hy2://pw@hy.example.org:20000:30000?sni=hy.example.org#HY`,
+        `tuic://${UUID}:pw@tuic.example.org:443?reduce-rtt=1&udp-over-stream=1#TU`,
+        `wg://${encodeURIComponent("YNXtAzepDqRv9H52osJVDQnznT5AL11eVK3jvkVbnHY=")}@wg.example.org:51820?publickey=${encodeURIComponent("Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=")}&address=10.0.0.2/32&reserved=${encodeURIComponent("AQID")}#WG`,
+      ].join("\n"),
+    );
+    const byTag = (tag: string) => JSON.parse(res.nodes.find((n) => n.tag === tag)!.body);
+    expect(byTag("HK?01")).toMatchObject({ server: "ss.example.org", server_port: 8388 });
+    expect(byTag("VL")).toMatchObject({ tls: { enabled: true, server_name: "vl.example.org" }, transport: { type: "http", host: ["cdn.example.org"] } });
+    expect(byTag("HY")).toMatchObject({ server_port: 20000, server_ports: ["20000:30000"] });
+    expect(byTag("TU")).toMatchObject({ zero_rtt_handshake: true, udp_over_stream: true });
+    expect(byTag("WG").peers[0].reserved).toEqual([1, 2, 3]);
+
+    // Deduplication must not collide when "HK 2" already exists.
+    const dup = importConfig([
+      `trojan://p@a.example.org:443#HK`,
+      `trojan://p@b.example.org:443#HK%202`,
+      `trojan://p@c.example.org:443#HK`,
+    ].join("\n"));
+    expect(dup.nodes.map((n) => n.tag)).toEqual(["HK", "HK 2", "HK 3"]);
+  });
 });
 
 describe("helpers", () => {
