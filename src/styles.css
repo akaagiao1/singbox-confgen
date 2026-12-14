@@ -45,7 +45,7 @@
   .dot {
     width: 6px;
     height: 6px;
-    border-radius: 50%;
+    border-radius: 0;
   }
   .dot.error {
     background: var(--destructive);
@@ -71,7 +71,9 @@
     transform: translateX(-50%);
     z-index: 60;
     padding: 8px 16px;
-    border-radius: 999px;
+    border: 2px solid var(--pixel-ink);
+    border-radius: 2px;
+    box-shadow: 4px 4px 0 var(--pixel-shadow);
     background: var(--foreground);
     color: var(--background);
     font-size: 13px;
@@ -123,5 +125,90 @@
 @media (max-width: 767px) {
   .code-editor .cm-editor {
     font-size: 16px;
+  }
+}
+
+/* Pixel cow-cat theme: a faint pixel grid, square corners, hard offset shadows and the cat's
+   yellow-green / pink accents. Interaction and layout stay exactly as they were. */
+@layer base {
+  body {
+    background-image:
+      linear-gradient(var(--pixel-grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--pixel-grid) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+  ::selection {
+    background: var(--pixel-nose);
+    color: #20242a;
+  }
+  .pixel-header {
+    border-bottom: 2px solid var(--pixel-ink);
+    box-shadow: 0 4px 0 var(--pixel-eye);
+  }
+  .pixel-panel {
+    border: 2px solid var(--pixel-ink);
+    border-radius: 2px;
+    box-shadow: 4px 4px 0 var(--pixel-shadow);
+  }
+  .pixel-cat-frame {
+    background:
+      linear-gradient(45deg, var(--pixel-grid) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--pixel-grid) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--pixel-grid) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--pixel-grid) 75%),
+      var(--card);
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    background-size: 16px 16px;
+  }
+  [data-slot="card"],
+  [data-slot="popover-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="select-content"],
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"] {
+    border: 2px solid var(--pixel-ink);
+    border-radius: 2px;
+    box-shadow: 4px 4px 0 var(--pixel-shadow);
+  }
+  [data-slot="button"][data-variant="default"],
+  [data-slot="button"][data-variant="outline"],
+  [data-slot="button"][data-variant="secondary"] {
+    border: 2px solid var(--pixel-ink);
+    border-radius: 2px;
+    box-shadow: 2px 2px 0 var(--pixel-shadow);
+  }
+  [data-slot="button"][data-variant="default"]:active,
+  [data-slot="button"][data-variant="outline"]:active,
+  [data-slot="button"][data-variant="secondary"]:active {
+    transform: translate(2px, 2px);
+    box-shadow: 0 0 0 var(--pixel-shadow);
+  }
+  [data-slot="input"],
+  [data-slot="textarea"],
+  [data-slot="select-trigger"] {
+    border-width: 2px;
+    border-radius: 2px;
+    background: var(--card);
+  }
+  [data-slot="tabs-trigger"] {
+    border-radius: 2px;
+  }
+  [data-slot="tabs-trigger"][data-active] {
+    box-shadow: inset 0 -3px 0 var(--pixel-eye);
+  }
+  [data-slot="badge"] {
+    border-radius: 2px;
+  }
+  .code {
+    background:
+      linear-gradient(var(--pixel-grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--pixel-grid) 1px, transparent 1px),
+      color-mix(in oklab, var(--muted) 45%, var(--card));
+    background-size: 24px 24px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot="button"] {
+      transition: none;
+    }
   }
 }

@@ -12,10 +12,10 @@ import { copyText } from "./clipboard";
 import { POPULAR_RULE_SETS, RULE_SET_REPOS, canonicalSource, resolveRuleSet, ruleSetSourcePage, searchRuleSets } from "./rule-sets";
 import { RULE_SET_NAMES_DATE } from "./rule-set-names";
 import { ImportDialog, PasteNodesDialog } from "./import-dialog";
+import { PixelCat } from "./pixel-cat";
 import { changedLines, linePaths, type LineRange } from "./diff";
 import {
   ArrowRight,
-  Boxes,
   Cable,
   Check,
   ChevronDown,
@@ -223,8 +223,8 @@ function ItemCard(props: {
       id={`item-${props.id}`}
       ref={props.rowRef}
       className={cn(
-        "rounded-lg bg-card text-card-foreground ring-1 ring-foreground/10 transition-shadow",
-        props.dragging && "relative z-10 shadow-lg ring-ring/50",
+        "pixel-panel bg-card text-card-foreground transition-shadow",
+        props.dragging && "relative z-10 shadow-[6px_6px_0_var(--pixel-shadow)]",
       )}
     >
       <div className={cn("flex items-center gap-1 pr-2", props.handle && "pl-1")}>
@@ -887,7 +887,7 @@ function Intro(props: { children: ReactNode }) {
 
 /** How many there are, beside a tab or list title: the same pill in both places. */
 function Count(props: { n: number; className?: string }) {
-  return <span className={cn("rounded-full bg-muted px-1.5 text-[11px] leading-4 font-normal text-muted-foreground tabular-nums", props.className)}>{props.n}</span>;
+  return <span className={cn("rounded-[2px] border border-border bg-accent px-1.5 text-[11px] leading-4 font-normal text-muted-foreground tabular-nums", props.className)}>{props.n}</span>;
 }
 
 /** Title and count of a list, with its actions on the right. */
@@ -904,13 +904,13 @@ function ListHead(props: { title: ReactNode; count: number; children: ReactNode 
 }
 
 function Empty(props: { children: ReactNode }) {
-  return <p className="rounded-lg border border-dashed px-4 py-8 text-center text-xs text-muted-foreground">{props.children}</p>;
+  return <p className="rounded-[2px] border-2 border-dashed border-input bg-card/70 px-4 py-8 text-center text-xs text-muted-foreground">{props.children}</p>;
 }
 
 /** A plain settings panel. */
 function Panel(props: { title?: ReactNode; description?: ReactNode; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-4 rounded-lg bg-card p-4 text-card-foreground ring-1 ring-foreground/10">
+    <section className="pixel-panel flex flex-col gap-4 bg-card p-4 text-card-foreground">
       {(props.title || props.description) && (
         <header className="flex flex-col gap-0.5">
           {props.title && <h2 className="text-sm font-medium">{props.title}</h2>}
@@ -1707,17 +1707,25 @@ function StartPage(props: {
   const { settings: s } = props;
   return (
     <>
-      <section className="flex flex-col gap-2 pt-1">
-        <h2 className="text-base font-semibold">填入节点，DNS、IPv6 与分流按最佳实践配好</h2>
-        <p className="max-w-prose text-xs/relaxed text-muted-foreground">
-          一份 sing-box 配置用着别扭，问题多半不在节点，而在看不见的地方：国内网站被解析到海外、被墙的域名拿到污染的地址、一开全局就连不上家里的
-          NAS、IPv6 悄悄绕开了代理。这些坑都在日常使用中实测过，并给出了对策，最后做成了这张表单。
-        </p>
+      <section className="pixel-panel flex flex-col gap-4 bg-card p-4 min-[520px]:flex-row min-[520px]:items-center sm:gap-5 sm:p-5">
+        <div className="pixel-cat-frame pixel-panel shrink-0 self-start p-2">
+          <PixelCat className="size-20 min-[520px]:size-24 sm:size-28" />
+        </div>
+        <div className="flex min-w-0 flex-col gap-2">
+          <span className="w-fit border-2 border-[var(--pixel-ink)] bg-[var(--pixel-eye)] px-1.5 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-[#20242a]">
+            PIXEL COW CAT
+          </span>
+          <h2 className="text-lg font-semibold text-balance sm:text-xl">填入节点，DNS、IPv6 与分流按最佳实践配好</h2>
+          <p className="max-w-prose text-xs/relaxed text-muted-foreground">
+            一份 sing-box 配置用着别扭，问题多半不在节点，而在看不见的地方：国内网站被解析到海外、被墙的域名拿到污染的地址、一开全局就连不上家里的
+            NAS、IPv6 悄悄绕开了代理。这些坑都在日常使用中实测过，并给出了对策，最后做成了这张表单。
+          </p>
+        </div>
       </section>
 
       <section className="grid gap-2 sm:grid-cols-2" aria-label="特色">
         {FEATURES.map(({ icon: Icon, title, body }) => (
-          <div key={title} className="flex gap-2.5 rounded-lg bg-card p-3 ring-1 ring-foreground/10">
+          <div key={title} className="pixel-panel flex gap-2.5 bg-card p-3">
             <Icon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
             <div className="flex flex-col gap-0.5">
               <h3 className="text-xs font-medium">{title}</h3>
@@ -1841,7 +1849,7 @@ function SkillPanel() {
       title="让 AI 助手接着改"
       description="网页里没有的改动，可以交给 Claude Code、Codex、Cursor 等 AI 编程助手。装上本项目的 skill，它就知道这份配置的结构和不能破坏的约束，会对照官方文档和你的 sing-box 版本来改。"
     >
-      <div className="flex min-w-0 items-center gap-2 rounded-md bg-muted py-1 pr-1 pl-3">
+      <div className="flex min-w-0 items-center gap-2 rounded-[2px] border-2 border-input bg-muted py-1 pr-1 pl-3">
         <code className="min-w-0 flex-1 truncate font-mono text-xs">{SKILL_INSTALL}</code>
         <Button variant="ghost" size="sm" onClick={copy} aria-label="复制安装命令">
           {copied ? <Check /> : <Copy />}
@@ -2477,10 +2485,10 @@ export default function App() {
 
   return (
     <div className="flex min-h-svh flex-col bg-background text-foreground lg:h-svh">
-      <header className="sticky top-0 z-30 shrink-0 border-b bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70">
+      <header className="pixel-header sticky top-0 z-30 shrink-0 bg-background/92 backdrop-blur supports-[backdrop-filter]:bg-background/82">
         <div className="mx-auto flex max-w-3xl flex-wrap lg:max-w-[1400px] items-center gap-x-3 gap-y-2 px-4 py-2.5">
           <div className="flex w-full min-w-0 items-center gap-1.5 sm:w-auto sm:flex-1">
-            <Boxes className="size-5 shrink-0 text-primary" aria-hidden />
+            <PixelCat className="size-8 shrink-0" />
             <h1 className="min-w-0 truncate text-sm font-semibold">
               sing-box <span className="hidden min-[400px]:inline">配置</span>生成器
               <span className="ml-2 hidden font-normal text-muted-foreground md:inline">DNS、IPv6 与分流的最佳实践</span>
@@ -2798,7 +2806,7 @@ export default function App() {
           </section>
         </Tabs>
 
-        <aside className="hidden min-w-0 flex-col overflow-hidden rounded-lg ring-1 ring-foreground/10 lg:my-3 lg:flex lg:min-h-0" aria-label="生成的配置">
+        <aside className="pixel-panel hidden min-w-0 flex-col overflow-hidden bg-card lg:my-3 lg:flex lg:min-h-0" aria-label="生成的配置">
           <div className="flex items-center justify-between gap-3 border-b bg-card py-1 pr-1 pl-3">
             <span className="font-mono text-xs font-medium">config.json</span>
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
