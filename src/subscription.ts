@@ -1,5 +1,5 @@
 // Subscription content: what a subscription URL returns when fetched by hand (the page itself
-// makes no network requests). Panels answer with a Clash or Surge config, base64 of share links, plain
+// makes no network requests). Panels answer with a Clash config, base64 of share links, plain
 // share links, SIP008 JSON or a sing-box config, depending on the URL and the client asking.
 // Share links and SIP008 servers are read into the proxy dicts a Clash (mihomo) config holds, so
 // src/clash.ts does the conversion to sing-box for every format. The link parsing follows
@@ -13,6 +13,8 @@ import { shadowTls, snellOptions, tlsIdentity } from "./surge";
 type Json = Record<string, any>;
 
 const LINK = /^[a-z][a-z0-9+.-]*:\/\/\S/i;
+export const isShareLink = (line: string): boolean => LINK.test(line);
+export const isWebUrl = (line: string): boolean => /^https?:\/\/[^/?#]+[/?]./i.test(line) && !/^https?:\/\/[^/?#]+:\d+\/?\?/i.test(line);
 
 /** Standard or URL-safe base64, padded or not, as UTF-8 text; null when it isn't base64. */
 export function decodeBase64(s: string): string | null {
@@ -540,11 +542,8 @@ function importProxies(proxies: Json[], notes: string[]): ImportResult {
 }
 
 export function importShareLinks(links: string[]): ImportResult {
-  if (links.length === 1 && /^surge(?:config)?:\/\//i.test(links[0])) {
-    throw new Error("请在「订阅地址」里粘贴 Surge 安装链接，再导入下载的配置文件");
-  }
   // The subscription URL itself, pasted where its content should go.
-  if (links.length === 1 && /^https?:\/\/[^/?#]+[/?]./i.test(links[0]) && !/^https?:\/\/[^/?#]+:\d+\/?\?/i.test(links[0])) {
+  if (links.length === 1 && isWebUrl(links[0])) {
     throw new Error("这是一个网址，不是订阅内容。本页面不联网：请先用浏览器或 curl 打开订阅地址，再把得到的内容粘贴进来");
   }
   const proxies: Json[] = [];
@@ -566,33 +565,7 @@ export function importSip008(o: Json): ImportResult {
   return importProxies(sip008(o), []);
 }
 
-export type SubscriptionClient = "clash" | "surge";
-
-/** Unwrap an install URL or a standalone managed-profile header without fetching it. */
-export function subscriptionUrl(text: string): { url: URL; surge: boolean } | null {
-  const raw = text.trim();
-  if (/[\r\n]/.test(raw)) return null;
-  const managed = /^#!MANAGED-CONFIG\s+(\S+)/i.exec(raw);
-  const install = /^surge(?:config)?:\/\/\/?install-config\?/i.test(raw);
-  try {
-    // Some providers embed the URL literally. URLSearchParams would truncate it at '&'
-    // and turn '+' in the token into a space. Decode only an encoded wrapper, exactly once.
-    let address = managed?.[1] ?? raw;
-    if (install) {
-      const value = /[?&]url=(.*)$/i.exec(raw)?.[1] ?? "";
-      address = /^https?:\/\//i.test(value) ? value : decodeURIComponent(value.split(/[&#]/, 1)[0]);
-    }
-    if (!/^https?:\/\//i.test(address) || /[\r\n\t]/.test(address)) return null;
-    const url = new URL(address);
-    return { url, surge: install || !!managed || /\.conf$/i.test(url.pathname) };
-  } catch {
-    return null;
-  }
-}
-
-/** Ask the panel for the chosen client's format. Keep the URL quoted as one shell argument. */
-export function curlCommand(url: string, client: SubscriptionClient = "clash"): string {
-  const agent = client === "surge" ? "Surge/6.0" : "clash.meta";
-  const extension = client === "surge" ? "conf" : "yaml";
-  return `curl -fsSL -A '${agent}' '${url.replace(/'/g, "'\\''")}' -o subscription.${extension}`;
+/** A shell command that asks the panel for its Clash (mihomo) config; the URL is kept as one argument. */
+export function curlCommand(url: string): string {
+  return `curl -fsSL -A 'clash.meta' '${url.replace(/'/g, "'\\''")}' -o subscription.yaml`;
 }

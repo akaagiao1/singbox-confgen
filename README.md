@@ -32,40 +32,43 @@
 
 ## 三步上手
 
-1. **填节点**。从协议模板添加，或导入 sing-box JSON、Clash（mihomo）YAML、[Surge 配置](#导入-surge) 或机场订阅（分享链接、Base64、SIP008）。导入会新建一套配置，DNS 和分流按这里的策略重新生成。
+1. **填节点**。从协议模板添加，在「节点」页直接[粘贴 Surge 代理协议或分享链接](#粘贴-surge-代理协议)追加到当前配置，或导入 sing-box JSON、Clash（mihomo）YAML 和机场订阅（分享链接、Base64、SIP008）新建一套配置。DNS 和分流按这里的策略重新生成。
 2. **选默认模式**：GFWList、Non-CN、Global、Direct 四种都会写进配置，在客户端里随时切换。被墙但不在 gfwlist 里的网站，加进自定义代理域名。
 3. **下载 `config.json`**：导入 SFM、SFI、SFA，或运行 `sing-box run -c config.json`。需要 sing-box **1.14** 及以上。
 
 最后一件事：浏览器的“安全 DNS”（DoH）请保持“自动”或关闭。手动指定 DoH 服务商会绕过 sing-box 的 DNS 分流。
 
-## 导入 Surge
+## 粘贴 Surge 代理协议
 
-打开「从配置或订阅新建」，选择 `.conf` 文件或粘贴内容。可以导入完整配置、独立的节点列表或单行节点，也可以粘贴整段 Base64。下面的示例会生成两个节点和一个手动选择组，使用时请替换示例地址和密码。
+在「节点」页点击「粘贴节点」，可以直接粘贴单条或多条 [Surge 代理协议](https://manual.nssurge.com/policy/proxy.html)或分享链接（支持混贴和 Base64），自动转为 sing-box 节点并**追加到当前配置**，不需要准备 `.conf` 配置文件。可省略 `[Proxy]` 段头，也可省略 `名称 =` 前缀：
 
 ```ini
-[Proxy]
 香港 = trojan, hk.example.org, 443, password=example, sni=hk.example.org
-日本 = snell, jp.example.org, 443, psk=example, version=4
-
-[Proxy Group]
-手动选择 = select, 香港, 日本
+snell, jp.example.org, 443, psk=example, version=4
+vless://uuid@us.example.org:443?security=reality&sni=www.microsoft.com&pbk=…#美国
 ```
 
-**分享链接**可以一行一个粘贴。支持 `snell://`、`ssh://`、`trojan-go://`、Shadowrocket 的 VMess 和 SS + Shadow TLS 等格式。`snell://` 未写版本时按 v4 处理，Surge 配置里的 Snell 节点请明确填写 `version`。
-
-**订阅地址**可以是 HTTP(S) 地址、[Surge 安装链接](https://manual.nssurge.com/tools/url-scheme.html)（`surge:///install-config?url=…`）或单独一行 `#!MANAGED-CONFIG …`。在「订阅地址」里选择 Surge 请求格式，复制页面生成的 `curl` 命令，在本机下载 `subscription.conf` 后导入。页面不会自动访问订阅或保存地址。
-
-| [Surge 配置](https://manual.nssurge.com/policies/overview.html) | 导入结果 |
+| [Surge 代理协议](https://manual.nssurge.com/policy/proxy.html) | 支持情况 |
 |---|---|
-| `[Proxy]` | 支持 Shadowsocks、Snell、VMess、VLESS、Trojan、Hysteria 2、TUIC v5、AnyTLS、HTTP(S)、SOCKS5、SSH 密码认证。可以保留 TCP 节点的 Shadow TLS 和指向其他节点的 `underlying-proxy`。 |
-| `[WireGuard 名称]`、`[Tailscale 名称]` | 按节点的 `section-name` 读取对应配置段。使用交互登录的 Tailscale 需要在新客户端重新登录。 |
-| `[Proxy Group]` | 保留手动选择、自动测速和嵌套组。`include-all-proxies`、`include-other-group` 和名称筛选在导入时展开。`fallback`、`load-balance`、`smart` 转成自动测速并提示。 |
+| HTTP / HTTPS / HTTP/2（`http`、`https`、`h2-connect`） | 支持（`h2-connect` 映射为 HTTP/2 出站，需 sing-box 1.15+） |
+| SOCKS5（`socks5`、`socks5-tls`） | 支持 `socks5`；`socks5-tls` 跳过并说明原因 |
+| Shadowsocks（`ss`、`custom`） | 支持 AEAD / 2022 / simple-obfs / Shadow TLS |
+| Snell（`snell`） | 支持 v4、v6；v5 按 v4 兼容转换（QUIC 走普通 UDP），v1–v3 跳过 |
+| VMess（`vmess`） | 支持 AEAD / 非 AEAD、TLS、WebSocket、HTTPUpgrade、gRPC |
+| Trojan（`trojan`） | 支持 TLS、WebSocket、HTTPUpgrade、gRPC、Shadow TLS |
+| TUIC（`tuic`、`tuic-v5`） | 支持 TUIC v5；TUIC v4 跳过并说明原因 |
+| Hysteria 2（`hysteria2`、`hy2`） | 支持端口跳跃、Salamander / Gecko 混淆、带宽提示 |
+| MASQUE（`masque`） | 映射为 HTTP/3 CONNECT 出站，需 sing-box 1.15+ |
+| AnyTLS（`anytls`） | 支持 |
+| VLESS（`vless`） | 支持 Vision、REALITY、TLS、WS / HTTPUpgrade / gRPC（XHTTP 和 encryption 跳过） |
+| Trust Tunnel（`trust-tunnel`） | sing-box 暂不支持，跳过并说明原因 |
+| SSH（`ssh`） | 支持密码认证与 `server-fingerprint`（钥匙串私钥跳过） |
+| WireGuard（`wireguard` / `[WireGuard 名称]`） | 支持引用段或直接粘贴 `[WireGuard 名称]` 块，转为 WireGuard 端点 |
+| Tailscale（`tailscale` / `[Tailscale 名称]`） | 支持引用段或直接粘贴 `[Tailscale 名称]` 块，追加到 Tailscale 页 |
+| External Proxy Program（`external`） | Surge 外部程序，跳过并说明原因 |
 
-导入前请核对预览里的兼容性提示。
-
-- [Snell](https://sing-box.sagernet.org/en/docs/configuration/outbound/snell/) v4 和 v6 按原版本导入，v5 按 v4 转换，QUIC 使用普通 UDP 转发。
-- `h2-connect`、`masque` 分别使用 [HTTP/2 和 HTTP/3 出站](https://sing-box.sagernet.org/en/docs/configuration/outbound/http/)，这两种代理和[服务器证书指纹固定](https://sing-box.sagernet.org/configuration/shared/tls/#certificate_sha256)需要 sing-box 1.15+。
-- 无法转换的节点（如 TUIC v4、SOCKS5-TLS、XHTTP）、上游缺失或循环的代理链会跳过并说明原因。`#!include` 和 `policy-path` 引用的外部列表需自行取回，建议把对应节点一并粘贴到 `[Proxy]` 下。
+- **分享链接**同样可直接混贴，支持 `ss://`、`vmess://`（含 Shadowrocket）、`vless://`、`trojan://`、`trojan-go://`、`hy2://`、`hysteria://`、`tuic://`、`anytls://`、`snell://`、`ssh://`、`socks5://`、`http(s)://`、`wg://` 等。
+- **代理链与兼容性**：支持 TCP 节点的 Shadow TLS、`interface` 网卡绑定，以及指向当前批次或当前配置已有节点的 `underlying-proxy`。服务器证书指纹固定（`server-cert-fingerprint-sha256`）、`h2-connect` 和 `masque` 需要 sing-box 1.15+；不导入完整的 Surge `.conf` 配置文件和 `[Proxy Group]`。
 
 ## 隐私
 
@@ -177,9 +180,9 @@ git push --follow-tags
 - `src/legacy.ts`：把旧版（表单）保存的服务器迁移为 JSON 节点。
 - `src/importer.ts`：从现有 sing-box 配置导入节点和 Tailscale。
 - `src/clash.ts`：从 Clash（mihomo）配置导入节点和代理组。
-- `src/surge.ts` 解析 Surge 配置、独立节点列表和策略组，复用 `src/clash.ts` 的节点转换逻辑。
+- `src/surge.ts`：解析 Surge 代理协议行（支持省略名称和 `[Proxy]`）以及 WireGuard / Tailscale 独立协议块，复用 `src/clash.ts` 的节点转换逻辑。
 - `src/subscription.ts`：识别订阅内容（分享链接、base64、SIP008），把分享链接读成 Clash 的代理字段，再交给 `src/clash.ts` 转换；解析规则参照 mihomo 和 Sub-Store。
-- `src/import-dialog.tsx`：导入对话框（文件、粘贴、订阅地址的取回方式）。
+- `src/import-dialog.tsx`：新建配置导入对话框，以及节点页的「粘贴节点」追加对话框。
 - `src/App.tsx`：界面；`src/storage.ts`：本地保存和导入时的兼容处理。
 - `test/generate.test.ts`：
   - 用一份“个人配置”还原蓝本（`test/fixtures/tiger-baseline.json`，已匿名化）的非 DNS 部分；
@@ -190,6 +193,6 @@ git push --follow-tags
 - `test/schema.test.ts`：用 sing-box 1.14.3 与 1.15.0-alpha.17 官方 JSON schema（`test/fixtures/sing-box-*.schema.json`）校验所有示例配置。
 - `test/storage.test.ts`：多套配置的存储和旧数据迁移。
 - `test/subscription.test.ts`：各协议分享链接、SIP008 和 base64 订阅的导入，以及生成的配置符合 schema。
-- `test/surge.test.ts` 覆盖 Surge 配置、节点、代理组和安装链接。`test/fixtures/surge.conf` 同时用于 schema 和 `sing-box check` 验证。
+- `test/surge.test.ts`：覆盖 Surge 代理协议（含无名称单行、WireGuard / Tailscale 独立块、与分享链接混贴、追加到现有配置与冲突改名）。
 - `skills/sing-box-best-practice/`：给 AI 编程助手用的 skill，说明如何修改生成的配置。
 - `scripts/`：下载并校验官方 sing-box（`fetch-sing-box.py`），对示例配置跑 `sing-box check`（`singbox-check.ts`）。

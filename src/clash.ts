@@ -537,8 +537,8 @@ export function importClashConfig(input: string | Json): ImportResult {
   return importProxyList(config);
 }
 
-/** Shared conversion for Clash, subscriptions, and Surge's normalized policies. */
-export function importProxyList(config: Json, tailnets: Tailnet[] = []): ImportResult {
+/** Shared conversion for Clash, subscriptions, and Surge proxy protocols. */
+export function importProxyList(config: Json, tailnets: Tailnet[] = [], existingOutbounds: Iterable<string> = []): ImportResult {
   const notes: string[] = [];
   const proxies: Json[] = list(config.proxies).filter((p) => p && typeof p === "object" && p.name !== undefined);
   const clashGroups: Json[] = list(config["proxy-groups"]).filter((g) => g && typeof g === "object" && g.name !== undefined);
@@ -622,8 +622,8 @@ export function importProxyList(config: Json, tailnets: Tailnet[] = []): ImportR
     notes.push(`relay 组「${name}」已转换为链式节点：${hops.join(" → ")}`);
   }
 
-  // A detour may name a node (including a relay) or a Tailscale endpoint.
-  const nodeTags = new Set([...nodes.map((n) => n.tag), ...tailnets.map((t) => t.tag)]);
+  // A detour may name a node (including a relay), a Tailscale endpoint, or an existing outbound when appending.
+  const nodeTags = new Set([...nodes.map((n) => n.tag), ...tailnets.map((t) => t.tag), ...existingOutbounds]);
   const badDetours: string[] = [];
   for (const n of nodes) {
     const body = JSON.parse(n.body);

@@ -4,14 +4,14 @@ import { TEMPLATES } from "./templates";
 import { BUILT_IN_RULE_TARGETS, REMOTE_DNS, RESERVED_TAGS, cleanLines, customDnsServer, dnsRuleTag, generateConfig, nodeObject, proxyChoices, parseDomainList, parseRuleList, tailnetEndpoint, validate, type DomainMatch, type Issue } from "./generate";
 import { defaultSettings, freshTag, newDnsRule, newGroup, newNode, newRule, newTailnet, randomSecret } from "./defaults";
 import { clearStore, defaultStore, loadStore, newSavedProfile, saveStore, type Store } from "./storage";
-import { fitImport, type ImportResult } from "./importer";
+import { fitImport, type FittedImport, type ImportResult } from "./importer";
 import { useDialogs } from "./dialog";
 import { CodeEditor } from "./code-editor";
 import { useDragSort } from "./drag-sort";
 import { copyText } from "./clipboard";
 import { POPULAR_RULE_SETS, RULE_SET_REPOS, canonicalSource, resolveRuleSet, ruleSetSourcePage, searchRuleSets } from "./rule-sets";
 import { RULE_SET_NAMES_DATE } from "./rule-set-names";
-import { ImportDialog } from "./import-dialog";
+import { ImportDialog, PasteNodesDialog } from "./import-dialog";
 import { changedLines, linePaths, type LineRange } from "./diff";
 import {
   ArrowRight,
@@ -24,6 +24,7 @@ import {
   CircleHelp,
   CircleAlert,
   CircleCheck,
+  ClipboardPaste,
   Copy,
   CopyPlus,
   Download,
@@ -1699,6 +1700,7 @@ function StartPage(props: {
   nodesReady: boolean;
   status: string;
   onGo: (tab: Tab) => void;
+  onPasteNodes: () => void;
   onImport: () => void;
   onDownload: () => void;
 }) {
@@ -1737,6 +1739,10 @@ function StartPage(props: {
                   编辑节点
                   <ArrowRight />
                 </Button>
+                <Button variant="outline" size="sm" onClick={props.onPasteNodes}>
+                  <ClipboardPaste />
+                  粘贴节点
+                </Button>
                 <Button variant="ghost" size="sm" onClick={props.onImport}>
                   <FileUp />
                   从配置或订阅新建
@@ -1744,7 +1750,7 @@ function StartPage(props: {
               </>
             }
           >
-            从协议模板添加，或导入 sing-box、Clash、Surge 配置和机场订阅。导入时会带上节点、代理组和 Tailscale，DNS 和分流按这里的策略重写。
+            从协议模板添加、直接粘贴 Surge 协议或分享链接，或导入 sing-box、Clash 配置和机场订阅。导入配置时会带上节点、代理组和 Tailscale，DNS 和分流按这里的策略重写。
             {!props.nodesReady && "现在还是示例节点。"}
           </Step>
           <Step
@@ -2208,7 +2214,45 @@ export default function App() {
     });
   };
 
+  const existingOutbounds = useMemo(
+    () => [...profile.nodes.map((x) => x.tag), ...tailnets.map((x) => x.tag)],
+    [profile.nodes, tailnets],
+  );
+  const allUsedTags = useMemo(
+    () => [
+      ...RESERVED_TAGS,
+      ...profile.nodes.map((x) => x.tag),
+      ...profile.groups.map((x) => x.tag),
+      ...tailnets.map((x) => x.tag),
+      ...tailnets
+        .filter((t) => t.magicDns || profile.settings.dnsRules.some((r) => r.server === "tailnet" && r.tailnet === t.id))
+        .map((t) => `${t.tag}-dns`),
+    ],
+    [profile.nodes, profile.groups, tailnets, profile.settings.dnsRules],
+  );
+
   const [importing, setImporting] = useState(false);
+  const [pastingNodes, setPastingNodes] = useState(false);
+  const appendNodes = (fitted: FittedImport, _notes: string[]) => {
+    setProfile((p) => ({
+      ...p,
+      nodes: [...p.nodes, ...fitted.nodes],
+      settings: fitted.tailnets.length ? { ...p.settings, tailnets: [...p.settings.tailnets, ...fitted.tailnets] } : p.settings,
+    }));
+    const first = fitted.nodes[0] ?? fitted.tailnets[0];
+    if (first) {
+      if (!fitted.nodes.length && fitted.tailnets.length) setTab("tailscale");
+      else if (tab === "start") setTab("nodes");
+      setExpanded((prev) => new Set(prev).add(first.id));
+      setFocusId(first.id);
+      setScrollTo(first.id);
+    }
+    const summary = [
+      ...(fitted.nodes.length ? [`${fitted.nodes.length} 个节点`] : []),
+      ...(fitted.tailnets.length ? [`${fitted.tailnets.length} 个 tailnet`] : []),
+    ].join("、");
+    notify(`已追加 ${summary}`);
+  };
   const importConfig = async (result: ImportResult, baseName: string, source: string) => {
     // Always a new profile of its own, never merged into one being edited: nothing there gets
     // renamed or doubled, and none of the template's examples come along.
@@ -2502,6 +2546,13 @@ export default function App() {
         </div>
       </header>
       <ImportDialog open={importing} onOpenChange={setImporting} onImport={importConfig} />
+      <PasteNodesDialog
+        open={pastingNodes}
+        onOpenChange={setPastingNodes}
+        usedTags={allUsedTags}
+        existingOutbounds={existingOutbounds}
+        onAppend={appendNodes}
+      />
 
       {/* Settings on the left; on wide screens the page itself doesn't scroll: the settings column
           scrolls on its own (so its scrollbar sits next to it, not beyond the preview) and the
@@ -2541,6 +2592,7 @@ export default function App() {
                   settingsPane.current?.scrollTo(0, 0);
                   window.scrollTo(0, 0);
                 }}
+                onPasteNodes={() => setPastingNodes(true)}
                 onImport={() => setImporting(true)}
                 onDownload={downloadConfig}
               />
@@ -2548,15 +2600,19 @@ export default function App() {
 
             {tab === "nodes" && (
               <>
-                <Intro>每个节点是一段 sing-box 出站配置，可以按协议模板新加，也可以从现有的 sing-box、Clash、Surge 配置或订阅新建一套。拖动左侧手柄调整顺序，客户端里按此顺序显示。</Intro>
+                <Intro>每个节点是一段 sing-box 出站配置，可以按协议模板新加、直接粘贴 Surge 协议行或分享链接追加到当前配置，也可以从现有的 sing-box、Clash 配置或订阅新建一套。拖动左侧手柄调整顺序，客户端里按此顺序显示。</Intro>
                 <ListHead title="节点" count={profile.nodes.length}>
                   <Button variant="ghost" onClick={() => setImporting(true)}>
                     <FileUp />
                     从配置或订阅新建
                   </Button>
+                  <Button variant="outline" onClick={() => setPastingNodes(true)}>
+                    <ClipboardPaste />
+                    粘贴节点
+                  </Button>
                   <AddNode usedTags={usedTags} onAdd={addNode} />
                 </ListHead>
-                {profile.nodes.length === 0 && <Empty>还没有节点：选择协议模板，点击「添加节点」。</Empty>}
+                {profile.nodes.length === 0 && <Empty>还没有节点：选择协议模板点击「添加节点」，或点击「粘贴节点」直接粘贴 Surge 协议行或分享链接。</Empty>}
                 {profile.nodes.map((n, i) => (
                   <NodeCard
                     key={n.id}
@@ -2763,7 +2819,7 @@ export default function App() {
               {errors.length
                 ? "有错误时 sing-box 可能无法加载这份配置。点击条目跳到对应位置。"
                 : examplesLeft
-                  ? "节点还是模板里的示例，需要换成你自己的服务器，或从现有的 sing-box、Clash、Surge 配置新建一套。"
+                  ? "节点还是模板里的示例，需要换成你自己的服务器，或粘贴 Surge 协议 / 分享链接，也可从现有的 sing-box、Clash 配置新建一套。"
                   : warnings.length
                   ? "可以生成，但建议看一下这些提醒。点击条目跳到对应位置。"
                   : "没有发现问题，可以导入客户端。"}

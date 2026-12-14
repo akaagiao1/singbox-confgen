@@ -3,7 +3,7 @@
 // Shared by the schema test and scripts/gen-check-configs.ts (`sing-box check`).
 import { readFileSync } from "node:fs";
 import { parseJsonc } from "../src/generate";
-import { fitImport, importConfig } from "../src/importer";
+import { fitImport, importConfig, importNodeLines } from "../src/importer";
 import { blueprintProfile, newDnsRule, newGroup, newNode, newRule, newTailnet } from "../src/defaults";
 import { TEMPLATES } from "../src/templates";
 import type { Profile } from "../src/types";
@@ -198,25 +198,57 @@ export function sampleProfiles(): SampleProfile[] {
     samples.push({ name: "clash-import", profile: { ...blueprintProfile(), nodes, groups } });
   }
   {
-    const { nodes, groups, tailnets } = fitImport(importConfig(readFileSync(new URL("./fixtures/surge.conf", import.meta.url), "utf8")));
+    const protocols = fitImport(
+      importNodeLines(
+        [
+          '🇭🇰 香港 SS = ss, hk.example.org, 8388, encrypt-method=chacha20-ietf-poly1305, password="a,b=# // \\"hi\\"\\\\ok", udp-relay=true, obfs=http, obfs-host=cdn.example.org, tfo=true',
+          "SS2022 = ss, ss.example.org, 443, encrypt-method=2022-blake3-aes-128-gcm, password=AAAAAAAAAAAAAAAAAAAAAA==, shadow-tls-password=secret, shadow-tls-version=3, shadow-tls-sni=www.example.org",
+          "snell, jp.example.org, 443, psk=secret, version=4, reuse=true, obfs=http, obfs-host=cdn.example.org",
+          "Snell5 = snell, jp2.example.org, 443, psk=secret, version=5, shadow-tls-password=outer, shadow-tls-version=3, shadow-tls-sni=cdn.example.org",
+          "Snell6 = snell, jp3.example.org, 443, psk=secret-long-enough, version=6, mode=unshaped",
+          `VM = vmess, vm.example.org, 443, username=${UUID}, vmess-aead=true, encrypt-method=chacha20-ietf-poly1305, tls=true, ws=true, ws-path=/chat?key=1, ws-headers="Host:cdn.example.org|X-Token:a,b:c", sni=vm.example.org`,
+          `Legacy = vmess, vm2.example.org, 80, username=${UUID}, vmess-aead=false`,
+          `Reality = vless, vl.example.org, 443, username=${UUID}, flow=xtls-rprx-vision, reality-public-key=jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0, reality-short-id=08, sni=www.example.org`,
+          `gRPC = vless, grpc.example.org, 443, username=${UUID}, tls=true, grpc=true, grpc-service-name=service`,
+          "trojan, tj.example.org, 443, password=pw, ws=true, ws-http-upgrade=true, ws-path=/up, ws-headers=Host:cdn.example.org, skip-cert-verify=true",
+          "Hy2 = hysteria2, hy.example.org, 443, password=pw, download-bandwidth=150, port-hopping=443;30000-35000, port-hopping-interval=30, salamander-password=secret",
+          "Gecko = hysteria2, hy2.example.org, 443, password=pw, gecko-password=secret",
+          `tuic-v5, tu.example.org, 443, uuid=${UUID}, password=pw, sni=tu.example.org`,
+          'anytls, any.example.org, 443, password=pw, alpn="h2,http/1.1"',
+          'Web = http, localhost, 8080, joe, "abc,123", headers="X-Test:abc;X-Foo:bar", underlying-proxy=跳板',
+          "Off = https, other.example.org, 443, sni=off, server-cert-verify-name=cert.example.org",
+          "跳板 = socks5, 192.0.2.1, 1080, user, secret, udp-relay=true, ip-version=prefer-v4",
+          'ssh, shell.example.org, 22, username=user, password=pw, server-fingerprint="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE/TmZBaitXAII0KSvBufEZFKnpLV6le1lwxA/1Wrl8l"',
+          "Entry = snell, entry.example.org, 443, psk=pw, version=4, shadow-tls-password=secret, interface=en2",
+          "Exit = trojan, exit.example.org, 443, password=pw, underlying-proxy=Entry",
+          "[WireGuard office]",
+          "private-key = YNXtAzepDqRv9H52osJVDQnznT5AM11eCK3ESpwSt04=",
+          "self-ip = 10.20.0.2",
+          "self-ip-v6 = fd00::2",
+          "mtu = 1280",
+          'peer = (public-key = Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=, allowed-ips = "10.20.0.0/24, fd00::/64", endpoint = [2001:db8::42]:51820, keepalive=25, client-id = 1/2/3)',
+          "[Tailscale Home]",
+          "auth-key = dummy-key",
+          "hostname = surge-device",
+          "control-url = https://control.example.org",
+          "exit-node = home-gateway",
+        ].join("\n"),
+      ),
+    );
     const p = blueprintProfile();
-    p.settings.tailnets = tailnets;
-    samples.push({ name: "surge-import", profile: { ...p, nodes, groups } });
-    const links = fitImport(importConfig(b64(SURGE_LINKS.join("\n"))));
+    p.settings.tailnets = protocols.tailnets;
+    samples.push({ name: "surge-protocols", profile: { ...p, nodes: protocols.nodes } });
+    const links = fitImport(importNodeLines(b64(SURGE_LINKS.join("\n"))));
     samples.push({ name: "surge-links", profile: { ...blueprintProfile(), nodes: links.nodes } });
-    const policies = importConfig([
-      `Legacy = vmess, vm.example.org, 80, username=${UUID}, vmess-aead=false`,
-      "Gecko = hysteria2, hy.example.org, 443, password=pw, gecko-password=secret",
-      "Off = https, other.example.org, 443, sni=off, server-cert-verify-name=cert.example.org",
-      "Entry = snell, entry.example.org, 443, psk=pw, version=4, shadow-tls-password=secret, interface=en2",
-      "Exit = trojan, exit.example.org, 443, password=pw, underlying-proxy=Entry",
-    ].join("\n"));
-    samples.push({ name: "surge-policies", profile: { ...blueprintProfile(), nodes: policies.nodes } });
-    const next = importConfig([
-      "H2 = h2-connect, h2.example.org, 443, username=user, password=pw",
-      "H3 = masque, h3.example.org, 443, username=user, password=pw",
-      `Pinned = https, web.example.org, 443, server-cert-fingerprint-sha256=${"ab".repeat(32)}`,
-    ].join("\n"));
+    const next = fitImport(
+      importNodeLines(
+        [
+          "h2-connect, h2.example.org, 443, username=user, password=pw",
+          "masque, h3.example.org, 443, username=user, password=pw",
+          `Pinned = https, web.example.org, 443, server-cert-fingerprint-sha256=${"ab".repeat(32)}`,
+        ].join("\n"),
+      ),
+    );
     samples.push({ name: "surge-1.15", profile: { ...blueprintProfile(), nodes: next.nodes }, minVersion: "1.15" });
   }
   {

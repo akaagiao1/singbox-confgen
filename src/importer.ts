@@ -1,12 +1,12 @@
 // Import nodes and Tailscale tailnets from an existing sing-box config (any version close to
-// 1.14, including SFM's re-saved form), a Clash profile, or a Surge profile or policy list.
-// Everything else in it (DNS, routing) is left out: the generator's own policy replaces it. The
-// exception is domains sent to a tailnet's DNS, which become DNS rules to that tailnet.
+// 1.14, including SFM's re-saved form), a Clash profile, share links, or Surge proxy protocol
+// lines. Everything else in a profile (DNS, routing) is left out: the generator's own policy
+// replaces it. The exception is domains sent to a tailnet's DNS, which become DNS rules.
 
 import { importClashConfig, isClashConfig } from "./clash";
 import { RESERVED_TAGS, parseJsonc } from "./generate";
-import { decodeBase64, importShareLinks, importSip008, isSip008, shareLinks } from "./subscription";
-import { importSurgeConfig, isSurgeConfig } from "./surge";
+import { decodeBase64, importShareLinks, importSip008, isShareLink, isSip008, isWebUrl, linkToProxy, shareLinks } from "./subscription";
+import { importSurgeProxies, isSurgeFullConfig, isSurgeProxies } from "./surge";
 import { newDnsRule, newGroup, newNode, newTailnet } from "./defaults";
 import { ENDPOINT_TYPES, NODE_TYPES } from "./templates";
 import type { DnsRule, ProxyGroup, ProxyNode, Tailnet } from "./types";
@@ -111,18 +111,56 @@ function nodeBody(o: Json, keptResolvers: Set<string>): Json {
 }
 
 /**
- * A sing-box config (JSON), a Clash one (YAML or JSON), Surge, or what a subscription URL
- * returns (also share links, plain or in base64, and SIP008 JSON), told apart by content.
+ * Parse Surge proxy protocol lines (named or nameless, optional `[Proxy]`, plus `[WireGuard ...]`
+ * / `[Tailscale ...]` blocks), share links, or a mix of both (plain or base64) for appending into
+ * the current profile without creating a new config.
+ */
+export function importNodeLines(text: string, existingOutbounds: Iterable<string> = []): ImportResult {
+  text = text.replace(/^\uFEFF/, "").trim();
+  if (!text) throw new Error("请粘贴 Surge 代理协议或分享链接");
+  if (/^</.test(text)) throw new Error("这是一个网页，不是节点内容");
+  const decoded = /^[\sA-Za-z0-9+/=_-]+$/.test(text) ? decodeBase64(text) : null;
+  const content = (decoded ?? text).trim();
+  if (isSurgeFullConfig(content)) {
+    throw new Error("不支持导入完整 Surge 配置文件，请直接粘贴节点协议行或分享链接");
+  }
+  const nonEmpty = content.split(/\r\n?|\n/).map((l) => l.trim()).filter(Boolean);
+  if (nonEmpty.length === 1 && isWebUrl(nonEmpty[0])) {
+    throw new Error("这是一个网址，不是节点内容。本页面不联网：请粘贴节点协议行或分享链接");
+  }
+  if (/^(?:\{|---$|(?:proxies|proxy-groups|proxy-providers)\s*:)/i.test(content)) {
+    throw new Error("这看起来是完整配置文件，请改用「从配置或订阅新建」导入");
+  }
+  const hasSurgeLine = isSurgeProxies(content);
+  const links = shareLinks(content, null);
+  if (links && !hasSurgeLine) return importShareLinks(links);
+  return importSurgeProxies(content, {
+    existingOutbounds,
+    parseLink: (line, notes) => {
+      if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(line) || /^[^=]+=\s*[a-z][\w-]*\s*,/i.test(line)) return null;
+      if (!isShareLink(line)) throw new Error("链接格式无效");
+      return linkToProxy(line, notes);
+    },
+  });
+}
+
+/**
+ * A sing-box config (JSON), a Clash one (YAML or JSON), Surge proxy protocol lines, or what a
+ * subscription URL returns (share links, plain or in base64, and SIP008 JSON), told apart by content.
  */
 export function importConfig(text: string): ImportResult {
   text = text.replace(/^\uFEFF/, "");
   if (/^\s*</.test(text)) throw new Error("这是一个网页，不是配置或订阅内容。订阅地址在浏览器里打开时，有的面板会返回网页：试试 curl 命令，或在地址后加上 &flag=meta");
-  // Panels can wrap an entire profile or a link list. Decode the payload just once.
+  // Panels can wrap a config or a link list. Decode the payload just once.
   const decoded = /^[\sA-Za-z0-9+/=_-]+$/.test(text) ? decodeBase64(text) : null;
+  const payload = decoded ?? text;
+  if (isSurgeFullConfig(payload)) {
+    throw new Error("不支持导入完整 Surge 配置文件。请直接粘贴 Surge 节点协议行、分享链接，或导入 sing-box JSON / Clash YAML");
+  }
   const links = shareLinks(text, decoded);
-  if (links) return importShareLinks(links);
+  if (links && !isSurgeProxies(payload)) return importShareLinks(links);
+  if (isSurgeProxies(payload)) return importNodeLines(payload);
   if (decoded) text = decoded;
-  if (isSurgeConfig(text)) return importSurgeConfig(text);
   if (!/^\s*[{/]/.test(text)) return importClashConfig(text);
   let parsed: unknown;
   try {
@@ -283,12 +321,12 @@ export interface FittedImport {
 }
 
 /**
- * Fit an import into a profile of its own. Nodes, tailnets and groups share one namespace with
- * the tags the generator reserves, so a tag clashing with those or with an earlier incoming tag
- * is renamed (`auto` → `auto-2`), and detours to a renamed node follow it.
+ * Fit an import into a profile (new or existing). Nodes, tailnets and groups share one namespace
+ * with the tags the generator reserves and any `extraUsed` tags already in the target profile, so
+ * a clashing tag is renamed (`auto` → `auto-2`), and detours to a renamed node follow it.
  */
-export function fitImport(result: ImportResult): FittedImport {
-  const used = new Set(RESERVED_TAGS);
+export function fitImport(result: ImportResult, extraUsed: Iterable<string> = []): FittedImport {
+  const used = new Set([...RESERVED_TAGS, ...extraUsed]);
   const keptOriginal = new Set<string>();
   const detourRenames = new Map<string, string>();
   const renamed: string[] = [];

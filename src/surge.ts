@@ -1,8 +1,9 @@
-// Surge profiles and detached [Proxy] lists. Normalize policies to the same intermediate
-// form as subscription links so group membership, helper nodes and detours stay consistent.
-// https://manual.nssurge.com/policies/overview.html
+// Surge proxy protocol lines (named or nameless) and standalone WireGuard / Tailscale blocks.
+// Full Surge .conf profiles and [Proxy Group] sections are intentionally not imported; policies
+// normalize to the same intermediate proxy dict as share links so src/clash.ts handles conversion.
+// https://manual.nssurge.com/policy/proxy.html
 
-import { goRegexps, importProxyList, shortList } from "./clash";
+import { importProxyList, shortList } from "./clash";
 import { newTailnet } from "./defaults";
 import type { ImportResult } from "./importer";
 import type { Tailnet } from "./types";
@@ -12,7 +13,19 @@ type Options = Record<string, string | undefined>;
 type Sections = Map<string, string[]>;
 const SECTION = /^\[\s*([^\]]+?)\s*\](?:\s+(?:#|;|\/\/).*)?$/;
 const COMMENT = /^(?:#|;|\/\/)/;
-const builtin = /^(?:direct|reject(?:-drop|-no-drop|-tinygif)?)$/i;
+const BUILTIN = /^(?:direct|reject(?:-drop|-no-drop|-tinygif)?)$/i;
+const CONFIG_SECTION = /^(?:general|replica|proxy\s+group|rule|host|url\s+rewrite|header\s+rewrite|map\s+local|body\s+rewrite|mitm|script|panel|ssid\s+setting)$/i;
+const SERVER_PROTOCOLS = new Set([
+  "http", "https", "h2-connect",
+  "socks5", "socks5-tls",
+  "ss", "custom",
+  "snell", "vmess", "vless", "trojan",
+  "tuic", "tuic-v5",
+  "hysteria2", "hy2",
+  "masque", "anytls", "trust-tunnel", "ssh",
+]);
+const SECTION_PROTOCOLS = new Set(["wireguard", "tailscale"]);
+const ALL_PROTOCOLS = new Set([...SERVER_PROTOCOLS, ...SECTION_PROTOCOLS, "external"]);
 const SS_METHODS = new Set([
   "none", "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305",
   "aes-128-gcm", "aes-192-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "xchacha20-ietf-poly1305",
@@ -20,13 +33,47 @@ const SS_METHODS = new Set([
   "rc4-md5", "chacha20-ietf", "xchacha20",
 ]);
 
-/** Detached lists often start with a comment, a region prefix like [HK], or a malformed row. */
-export function isSurgeConfig(text: string): boolean {
+/** Full Surge profile headers / non-proxy sections that belong to a .conf file, not node lines. */
+export function isSurgeFullConfig(text: string): boolean {
+  for (const raw of text.split(/\r\n?|\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (/^#!MANAGED-CONFIG\b/i.test(line)) return true;
+    const header = SECTION.exec(line);
+    if (header && CONFIG_SECTION.test(header[1])) return true;
+  }
+  return false;
+}
+
+/** Whether a single line looks like a nameless Surge protocol declaration (`trojan, host, 443, ...`). */
+function isNamelessSurgeLine(line: string): boolean {
+  const match = /^([a-z][\w-]*)\s*,(.*)$/i.exec(line);
+  if (!match) return false;
+  const type = match[1].toLowerCase();
+  if (!ALL_PROTOCOLS.has(type)) return false;
+  const rest = match[2];
+  const comma = rest.indexOf(",");
+  const second = (comma < 0 ? rest : rest.slice(0, comma)).trim();
+  if (!second) return false;
+  if (SERVER_PROTOCOLS.has(type)) return !second.includes("=");
+  return /^[\w-]+\s*=/.test(second);
+}
+
+/** Recognizes Surge proxy protocol lines (with or without `name =` or `[Proxy]`) and WG/TS blocks. */
+export function isSurgeProxies(text: string): boolean {
+  if (isSurgeFullConfig(text)) return false;
   for (const raw of text.split(/\r\n?|\n/)) {
     const line = raw.trim();
     if (!line || COMMENT.test(line)) continue;
-    if (SECTION.test(line)) return /^\s*\[\s*proxy(?:\s+group)?\s*\]/im.test(text);
+    const header = SECTION.exec(line);
+    if (header) {
+      if (/^(?:wireguard|tailscale)\s+.+$/i.test(header[1])) return true;
+      if (/^proxy$/i.test(header[1])) continue;
+      return false;
+    }
     if (/^(?:\{|---$|(?:proxies|proxy-groups|proxy-providers)\s*:)/i.test(line)) return false;
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(line)) continue;
+    if (isNamelessSurgeLine(line)) return true;
     if (/^[^=]+=\s*[a-z][\w-]*\s*,/i.test(line)) return true;
     if (/^[\w-]+\s*:/.test(line)) return false;
   }
@@ -223,12 +270,13 @@ function hoppingPorts(value: string): string[] {
 
 /** Server-based policies. Only HTTP and SOCKS accept positional credentials. */
 function serverPolicy(type: string, args: string[], notes: Set<string>): Json {
-  if (type === "external" || type === "trust-tunnel") throw new Error(`sing-box 不支持 ${type}`);
+  if (type === "external") throw new Error("sing-box 不支持 external（外部代理程序）");
+  if (type === "trust-tunnel") throw new Error("sing-box 不支持 Trust Tunnel");
   const server = stripBrackets(required(unquote(args[0] ?? ""), "服务器地址"));
-  const port = portNumber(args[1]);
+  const port = portNumber(args[1] ?? "");
   const parts = args.slice(2);
   if (type === "custom") {
-    // The old Shadowsocks declaration includes a module URL after method and password.
+    // Legacy Shadowsocks declaration includes a module URL after method and password.
     type = "ss";
     parts.splice(0, 3, `encrypt-method=${parts[0] ?? ""}`, `password=${parts[1] ?? ""}`);
   }
@@ -446,8 +494,17 @@ function tailscale(name: string, lines: string[], params: Options, notes: Set<st
   return t;
 }
 
-function readSections(text: string, notes: Set<string>): Sections {
+interface ParsedInput {
+  proxyLines: string[];
+  sections: Sections;
+  sectionNames: Map<string, string>;
+}
+
+/** Splits input into top-level / [Proxy] lines plus [WireGuard <name>] and [Tailscale <name>] blocks. */
+function readProxyBlocks(text: string): ParsedInput {
+  const proxyLines: string[] = [];
   const sections: Sections = new Map();
+  const sectionNames = new Map<string, string>();
   let key = "proxy";
   for (const raw of text.split(/\r\n?|\n/)) {
     const line = raw.trim();
@@ -455,120 +512,68 @@ function readSections(text: string, notes: Set<string>): Sections {
     const header = SECTION.exec(line);
     if (header) {
       const named = /^(wireguard|tailscale)\s+(.+)$/i.exec(header[1]);
-      key = named ? `${named[1].toLowerCase()} ${named[2]}` : header[1].toLowerCase().replace(/\s+/g, " ");
+      if (named) {
+        key = `${named[1].toLowerCase()} ${named[2].trim()}`;
+        sectionNames.set(key, named[2].trim());
+        if (!sections.has(key)) sections.set(key, []);
+      } else if (/^proxy$/i.test(header[1])) {
+        key = "proxy";
+      } else {
+        key = header[1].toLowerCase();
+      }
       continue;
     }
-    if (!/^(proxy|proxy group|wireguard .+|tailscale .+)$/.test(key)) continue;
-    if (/^#!include\b/i.test(line)) notes.add("请将 #!include 引用的外部代理配置一并粘贴");
     if (COMMENT.test(line)) continue;
-    if (!sections.has(key)) sections.set(key, []);
-    sections.get(key)!.push(line);
+    if (key === "proxy") proxyLines.push(line);
+    else if (sections.has(key)) sections.get(key)!.push(line);
   }
-  return sections;
+  return { proxyLines, sections, sectionNames };
 }
 
 interface Declaration {
   name: string;
+  autoNamed: boolean;
   type: string;
   args: string[];
 }
 
-function declarations(lines: string[], notes: Set<string>): Declaration[] {
-  const result: Declaration[] = [];
-  for (const line of lines) {
-    const eq = line.indexOf("=");
-    if (eq <= 0) {
-      notes.add("已跳过缺少名称或等号的 Surge 配置行");
-      continue;
-    }
-    const name = unquote(line.slice(0, eq)).trim();
-    try {
-      const [type, ...args] = fields(line.slice(eq + 1));
-      if (!name || !/^[\w-]+$/.test(type)) throw new Error("名称或类型无效");
-      result.push({ name, type: type.toLowerCase(), args });
-    } catch (e) {
-      notes.add(`已跳过「${name}」：${(e as Error).message}`);
-    }
+function autoName(type: string, args: string[]): string {
+  if (SERVER_PROTOCOLS.has(type)) {
+    const host = stripBrackets(unquote(args[0] ?? ""));
+    const port = args[1] ?? "";
+    if (host && /^\d+$/.test(port)) return `${host}:${port}`;
+    if (host) return host;
   }
-  return result;
+  return type;
 }
 
-interface SurgeGroup {
-  name: string;
-  type: string;
-  members: string[];
-  options: Options;
+function parseSurgeLine(line: string): Declaration {
+  if (isNamelessSurgeLine(line)) {
+    const [rawType, ...args] = fields(line);
+    const type = rawType.toLowerCase();
+    return { name: autoName(type, args), autoNamed: true, type, args };
+  }
+  const eq = line.indexOf("=");
+  if (eq <= 0) throw new Error("缺少协议名称或等号");
+  const name = unquote(line.slice(0, eq)).trim();
+  const [rawType, ...args] = fields(line.slice(eq + 1));
+  if (!name || !/^[\w-]+$/.test(rawType)) throw new Error("名称或类型无效");
+  return { name, autoNamed: false, type: rawType.toLowerCase(), args };
 }
 
-function groups(lines: string[], names: string[], notes: Set<string>): Json[] {
-  const groups = new Map<string, SurgeGroup>();
-  for (const { name, type, args } of declarations(lines, notes)) {
-    if (!["select", "url-test", "fallback", "load-balance", "smart"].includes(type)) {
-      notes.add(`已跳过代理组「${name}」，无法转换 ${type}`);
-      continue;
-    }
-    const isOption = (s: string) => !s.startsWith('"') && s.includes("=");
-    let o: Options;
-    try {
-      o = options(args.filter(isOption));
-    } catch (e) {
-      notes.add(`已跳过代理组「${name}」：${(e as Error).message}`);
-      continue;
-    }
-    const members = args.filter((s) => s && !isOption(s)).map(unquote);
-    if (o["underlying-proxy"]) {
-      notes.add(`代理组「${name}」设置了组级 underlying-proxy，无法保留整组代理链，已跳过该组`);
-      continue;
-    }
-    if (o["policy-path"]) notes.add(`代理组「${name}」引用了 policy-path，请单独导入外部节点列表`);
-    if (type === "smart") notes.add(`smart 组「${name}」已改为自动测速（urltest）`);
-    groups.set(name, { name, type, members, options: o });
-  }
-  // Surge adds included groups before include-all-proxies. Filters only affect added names.
-  const expanded = new Map<string, string[]>();
-  const visiting = new Set<string>();
-  function expand(group: SurgeGroup): string[] {
-    const cached = expanded.get(group.name);
-    if (cached) return cached;
-    if (visiting.has(group.name)) {
-      notes.add(`已跳过 include-other-group 对「${group.name}」的循环引用`);
-      return [];
-    }
-    visiting.add(group.name);
-    const o = group.options;
-    const extra: string[] = [];
-    for (const name of csv(o["include-other-group"])) {
-      const source = groups.get(name);
-      if (source) extra.push(...expand(source));
-      else notes.add(`include-other-group 引用的「${name}」未导入`);
-    }
-    if (yes(o["include-all-proxies"])) extra.push(...names);
-    const members = new Set(group.members);
-    try {
-      const filters = goRegexps(o["policy-regex-filter"]);
-      for (const name of extra) if (!filters.length || filters.some((re) => re.test(name))) members.add(name);
-    } catch {
-      notes.add(`代理组「${group.name}」的 policy-regex-filter 无效，只保留明确列出的成员`);
-    }
-    visiting.delete(group.name);
-    const result = [...members];
-    expanded.set(group.name, result);
-    return result;
-  }
-  return [...groups.values()].map((g) => ({
-    name: g.name,
-    type: g.type === "smart" ? "url-test" : g.type,
-    proxies: expand(g),
-    url: g.options["test-url"] || g.options.url,
-    interval: g.options.interval ?? (g.type === "url-test" ? 600 : undefined),
-    tolerance: g.options.tolerance ?? (g.type === "url-test" ? 100 : undefined),
-  }));
+function uniqueName(base: string, used: Set<string>): string {
+  let name = base;
+  for (let n = 2; used.has(name); n++) name = `${base} ${n}`;
+  return name;
 }
 
 /** A broken chain must not turn into a direct connection to its final server. */
-function validChains(proxies: Json[], tailnets: Tailnet[], notes: Set<string>): Set<string> {
+function validChains(proxies: Json[], tailnets: Tailnet[], existingOutbounds: Set<string>, notes: Set<string>): Set<string> {
   const byName = new Map(proxies.map((p) => [p.name, p]));
-  const valid = new Set(tailnets.map((t) => t.tag));
+  const valid = new Set([
+    ...tailnets.map((t) => t.tag),
+    ...[...existingOutbounds].filter((tag) => !byName.has(tag)),
+  ]);
   const invalid = new Set<string>();
   for (const p of proxies) {
     const chain = new Set<string>();
@@ -593,40 +598,114 @@ function validChains(proxies: Json[], tailnets: Tailnet[], notes: Set<string>): 
   return valid;
 }
 
-export function importSurgeConfig(text: string): ImportResult {
+export interface SurgeParseOptions {
+  /** Parse a share-link line when mixed with Surge proxy protocol lines. */
+  parseLink?: (line: string, notes: Set<string>) => Json | null;
+  /** Existing node / tailnet tags in the target profile, valid as `underlying-proxy` targets. */
+  existingOutbounds?: Iterable<string>;
+}
+
+/**
+ * Parses Surge proxy protocol lines (named or nameless, optional `[Proxy]`, plus `[WireGuard ...]`
+ * and `[Tailscale ...]` blocks) and optionally interleaved share links into sing-box nodes.
+ */
+export function importSurgeProxies(text: string, opts: SurgeParseOptions = {}): ImportResult {
+  if (isSurgeFullConfig(text)) {
+    throw new Error("不支持导入完整 Surge 配置文件，请直接粘贴节点协议行或分享链接");
+  }
   const notes = new Set<string>();
-  const sections = readSections(text, notes);
+  const { proxyLines, sections, sectionNames } = readProxyBlocks(text);
   const proxies: Json[] = [];
   const tailnets: Tailnet[] = [];
   const names = new Set<string>();
+  const usedSections = new Set<string>();
   const skipped = new Map<string, string[]>();
-  for (const { name, type, args } of declarations(sections.get("proxy") ?? [], notes)) {
-    if (builtin.test(type)) continue;
-    try {
-      if (names.has(name)) throw new Error("节点重名，已保留第一个");
-      if (type === "wireguard" || type === "tailscale") {
-        const params = options(args);
-        if (params["shadow-tls-password"]) throw new Error(`${type} 不能使用 Shadow TLS`);
-        const section = required(params["section-name"], "section-name");
-        const lines = sections.get(`${type} ${section}`);
-        if (!lines) throw new Error(`缺少 [${type} ${section}] 配置段`);
-        if (type === "tailscale") tailnets.push(tailscale(name, lines, params, notes));
-        else proxies.push({ name, ...wireguard(lines, params, notes) });
-      } else {
-        proxies.push({ name, ...serverPolicy(type, args, notes) });
+  const badLinks: string[] = [];
+
+  const skip = (label: string, reason: string) => {
+    if (!skipped.has(reason)) skipped.set(reason, []);
+    skipped.get(reason)!.push(`「${label}」`);
+  };
+
+  for (const [index, line] of proxyLines.entries()) {
+    if (opts.parseLink) {
+      try {
+        const linked = opts.parseLink(line, notes);
+        if (linked) {
+          linked.name = uniqueName(String(linked.name), names);
+          names.add(linked.name);
+          proxies.push(linked);
+          continue;
+        }
+      } catch (e) {
+        badLinks.push(`第 ${index + 1} 条 ${line.split(":", 1)[0]}（${(e as Error).message}）`);
+        continue;
       }
-      names.add(name);
+    }
+
+    let decl: Declaration;
+    try {
+      decl = parseSurgeLine(line);
     } catch (e) {
+      const label = line.includes("=") && !isNamelessSurgeLine(line) ? unquote(line.slice(0, line.indexOf("="))).trim() : "";
       const reason = (e as Error).message;
-      if (!skipped.has(reason)) skipped.set(reason, []);
-      skipped.get(reason)!.push(`「${name}」`);
+      if (label) skip(label, reason);
+      else notes.add(`已跳过格式无效的行：${reason}`);
+      continue;
+    }
+
+    if (BUILTIN.test(decl.type)) continue;
+    try {
+      if (SECTION_PROTOCOLS.has(decl.type)) {
+        const params = options(decl.args);
+        if (params["shadow-tls-password"]) throw new Error(`${decl.type} 不能使用 Shadow TLS`);
+        const section = required(params["section-name"], "section-name");
+        const sectionKey = `${decl.type} ${section}`;
+        const lines = sections.get(sectionKey);
+        if (!lines) throw new Error(`缺少 [${decl.type} ${section}] 配置段`);
+        usedSections.add(sectionKey);
+        const name = decl.autoNamed ? uniqueName(section, names) : decl.name;
+        if (!decl.autoNamed && names.has(name)) throw new Error("节点重名，已保留第一个");
+        if (decl.type === "tailscale") tailnets.push(tailscale(name, lines, params, notes));
+        else proxies.push({ name, ...wireguard(lines, params, notes) });
+        names.add(name);
+      } else {
+        const name = decl.autoNamed ? uniqueName(decl.name, names) : decl.name;
+        if (!decl.autoNamed && names.has(name)) throw new Error("节点重名，已保留第一个");
+        proxies.push({ name, ...serverPolicy(decl.type, decl.args, notes) });
+        names.add(name);
+      }
+    } catch (e) {
+      skip(decl.name, (e as Error).message);
     }
   }
+
+  // Standalone [WireGuard <name>] / [Tailscale <name>] blocks pasted without a [Proxy] reference line.
+  for (const [sectionKey, lines] of sections) {
+    if (usedSections.has(sectionKey)) continue;
+    const type = sectionKey.split(" ", 1)[0];
+    const baseName = sectionNames.get(sectionKey) ?? sectionKey.slice(type.length + 1);
+    const name = uniqueName(baseName, names);
+    try {
+      if (type === "tailscale") tailnets.push(tailscale(name, lines, Object.create(null), notes));
+      else proxies.push({ name, ...wireguard(lines, Object.create(null), notes) });
+      names.add(name);
+    } catch (e) {
+      skip(baseName, (e as Error).message);
+    }
+  }
+
+  if (badLinks.length) notes.add(`无法解析的链接，已跳过：${badLinks.join("、")}`);
   for (const [reason, tags] of skipped) notes.add(`已跳过${shortList(tags)}：${reason}`);
-  const valid = validChains(proxies, tailnets, notes);
-  const proxyGroups = groups(sections.get("proxy group") ?? [], [...names].filter((n) => valid.has(n)), notes);
-  if (!valid.size) throw new Error(["Surge 配置里没有可导入的节点", ...notes].join("。"));
-  if (valid.size === tailnets.length) notes.add("已导入 Tailscale 端点，还需要添加至少一个节点供默认代理组使用");
-  const result = importProxyList({ proxies: proxies.filter((p) => valid.has(p.name)), "proxy-groups": proxyGroups }, tailnets);
+  const existing = new Set(opts.existingOutbounds ?? []);
+  const valid = validChains(proxies, tailnets, existing, notes);
+  const keptProxies = proxies.filter((p) => valid.has(p.name));
+  if (!keptProxies.length && !tailnets.length) {
+    throw new Error(["没有可导入的节点", ...notes].join("。"));
+  }
+  if (!keptProxies.length && tailnets.length && !existing.size) {
+    notes.add("已导入 Tailscale 端点，还需要添加至少一个节点供默认代理组使用");
+  }
+  const result = importProxyList({ proxies: keptProxies }, tailnets, existing);
   return { ...result, notes: [...notes, ...result.notes] };
 }
