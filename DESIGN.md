@@ -110,7 +110,7 @@ DNS 分流里选择 tailnet 的 DNS 的规则：域名匹配 → `<标签>-dns`�
 - 核心策略只保留一套，不开放逐条编辑。规则之间相互依赖（race 规则的顺序、`speculative` 的位置等），随手改一条可能悄悄出错；需要深度定制的用户直接修改生成的 JSON。
 - 开放的策略选项：走代理时使用的 DNS 服务器；以及按域名指定 DNS 服务器的 DNS 分流（见第 1 节），它只改解析者，IPv6 策略照旧。除了三家预设，还可以选“自定义”，用一段 JSON 写任意 sing-box DNS 服务器（tcp/udp/tls/https/quic/h3），生成器填写 `tag: remote`，没写 `detour` 时补上 `proxy`。JSON 有误时报错，并暂时改用 Google，保证配置仍能加载。
 - 导入时按内容识别 sing-box、Clash 配置，以及分享链接或 Surge 代理协议行。sing-box 配置只取节点（代理类出站和 WireGuard/OpenConnect/OpenVPN 端点）和 Tailscale（端点、MagicDNS、默认 DNS、额外路由和代理组成员关系）。交给 tailnet DNS 的域名转成 DNS 分流规则。其余 DNS 和分流规则由本工具的策略生成。
-  - 节点引用的 `domain_resolver` 如果在新配置里不存在（例如 `cn-dns`），会去掉并说明。
+  - 节点引用的 `domain_resolver` 如果在新配置里不存在（例如 `cn-dns`），会去掉并说明；恰好等于路由默认 `local` 且无其他选项的也会去掉，避免每个节点重复一份。
   - 源配置有代理组时，不在任何组里的节点（例如 ShadowTLS 这种 detour 辅助节点）导入后也不加入默认代理组。
   - 完整配置导入总是新建一套配置，不并入正在编辑的配置；在「节点」页可通过「粘贴节点」直接粘贴 Surge 代理协议行或分享链接追加到当前配置，与已有节点/代理组/内置标签重名时自动改名，detour 跟着改。
   - 测试：生成的配置再导入、再生成，节点、端点、DNS、路由规则完全一致；SFM 实际在用的配置也能正确导入。
@@ -120,7 +120,7 @@ DNS 分流里选择 tailnet 的 DNS 的规则：域名匹配 → `<标签>-dns`�
   - Clash 和 Surge 的节点名大多含中文、emoji 和空格，所以标签和组名只要求非空、首尾无空白、不含控制字符（sing-box 本身接受任意字符串）。
 - 支持全平台（Apple、Android、Linux、Windows）。
 - 节点用 JSON 编辑（可写注释），从协议模板开始，覆盖 1.14 / 1.15 可作为代理节点的全部 20 种协议：16 种出站（含 1.15 新增的 Tailcat），加上 WireGuard、OpenConnect、OpenVPN、MASQUE（1.15 新增）四种端点（WireGuard 出站在 1.14 中只剩空壳，必须用端点）。
-  - 生成器只负责：填写 `tag`；`type` 为端点类型的放进 `endpoints`，其余放进 `outbounds`；没写 `domain_resolver` 时补上 `local`（节点服务器是直连访问的）；勾选“加入默认代理组”的节点进入 `proxy` 和 `auto`（这两个是本工具自带的默认代理组；用户代理组的成员另在代理组页设置，与这个开关无关）。
+  - 生成器只负责：填写 `tag`；`type` 为端点类型的放进 `endpoints`，其余放进 `outbounds`；节点不重复写默认的 `domain_resolver: "local"`，由 `route.default_domain_resolver` 统一提供（节点服务器是直连访问的）；只有覆盖默认解析器或带 `strategy` 等选项时才保留在节点上；勾选“加入默认代理组”的节点进入 `proxy` 和 `auto`（这两个是本工具自带的默认代理组；用户代理组的成员另在代理组页设置，与这个开关无关）。
   - 校验：JSON 语法、`type` 是否支持、是否缺 `server`、密钥类字段是否为空、`server` 是否还是模板示例地址、`detour` 指向的节点是否存在。
   - 旧版用表单保存的 Hysteria2/VLESS 服务器，加载时自动转换为等价的 JSON 节点（测试验证转换后与蓝本逐字段一致）。
   - 代价：密码等敏感字段在 JSON 编辑框里是明文显示的，截图或共享屏幕时要注意。

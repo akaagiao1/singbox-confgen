@@ -4,7 +4,7 @@
 // replaces it. The exception is domains sent to a tailnet's DNS, which become DNS rules.
 
 import { importClashConfig, isClashConfig } from "./clash";
-import { RESERVED_TAGS, parseJsonc } from "./generate";
+import { RESERVED_TAGS, isDefaultDomainResolver, parseJsonc } from "./generate";
 import { decodeBase64, importShareLinks, importSip008, isShareLink, isSip008, isWebUrl, linkToProxy, shareLinks } from "./subscription";
 import { importSurgeProxies, isSurgeFullConfig, isSurgeProxies } from "./surge";
 import { newDnsRule, newGroup, newNode, newTailnet } from "./defaults";
@@ -101,6 +101,8 @@ function wireguardEndpoint(o: Json): Json {
 /** Fields the generator fills in or that only make sense in the source config. */
 function nodeBody(o: Json, keptResolvers: Set<string>): Json {
   const { tag: _tag, ...body } = o;
+  // The generator's route default is already "local"; storing it on every node is redundant.
+  if (isDefaultDomainResolver(body.domain_resolver)) delete body.domain_resolver;
   if (typeof body.domain_resolver === "string" && !keptResolvers.has(body.domain_resolver)) delete body.domain_resolver;
   if (typeof body.domain_resolver === "object" && body.domain_resolver && !keptResolvers.has(body.domain_resolver.server)) {
     delete body.domain_resolver;

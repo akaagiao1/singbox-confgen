@@ -783,6 +783,13 @@ function ruleSets(s: Settings, rules: BuiltRule[], dnsChoices: BuiltDnsRule[]): 
 // ---------------------------------------------------------------------------
 // Nodes
 
+/** Whether a resolver merely restates route.default_domain_resolver ("local"). */
+export function isDefaultDomainResolver(value: unknown): boolean {
+  return value === "local" ||
+    (!!value && typeof value === "object" && !Array.isArray(value) &&
+      Object.keys(value).length === 1 && (value as Json).server === "local");
+}
+
 /** The outbound or endpoint a node produces, or an error message. */
 export function nodeObject(n: ProxyNode): { object?: Json; endpoint?: boolean; error?: string } {
   let body: unknown;
@@ -796,9 +803,11 @@ export function nodeObject(n: ProxyNode): { object?: Json; endpoint?: boolean; e
   if (typeof type !== "string" || !NODE_TYPES.includes(type)) {
     return { error: `type 必须是以下之一：${NODE_TYPES.join("、")}` };
   }
+  // Proxy hosts resolve through route.default_domain_resolver ("local"): they are reached
+  // directly. Only a resolver that overrides that default belongs on the node itself.
+  if (isDefaultDomainResolver(rest.domain_resolver)) delete rest.domain_resolver;
   return {
-    // Proxy hosts resolve through the local resolver: they are reached directly.
-    object: { type, tag: n.tag, ...rest, ...("domain_resolver" in rest ? {} : { domain_resolver: "local" }) },
+    object: { type, tag: n.tag, ...rest },
     endpoint: ENDPOINT_TYPES.includes(type),
   };
 }

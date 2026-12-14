@@ -70,10 +70,14 @@ describe("personal settings reproduce the baseline outside DNS", () => {
     const { rule_set: _c, rules: _d, ...baseRest } = baseline.route;
     expect(rest).toEqual(baseRest);
   });
-  it("outbounds, apart from resolving proxy hosts locally and dropping the IPv6 group", () => {
+  it("outbounds, apart from resolving proxy hosts through the route default and dropping the IPv6 group", () => {
     const expected = baseline.outbounds
       .filter((o: any) => o.tag !== "proxy-v6")
-      .map((o: any) => (o.domain_resolver === "cn-dns" ? { ...o, domain_resolver: "local" } : o));
+      .map((o: any) => {
+        if (o.domain_resolver !== "cn-dns") return o;
+        const { domain_resolver: _resolver, ...rest } = o;
+        return rest;
+      });
     expect(out.outbounds).toEqual(expected);
   });
   it("experimental", () => {
@@ -1198,15 +1202,22 @@ describe("nodes", () => {
     expect(cfg.outbounds[1].outbounds).toEqual(["hy", "wg"]);
   });
 
-  it("fills in tag and the local domain resolver unless set", () => {
+  it("fills in tag and leaves the local domain resolver to the route default", () => {
     const cfg = gen(
       withNodes(
         newNode({ tag: "a", body: '{"type":"trojan","tag":"ignored","server":"s.example.org","server_port":443,"password":"p"}' }),
         newNode({ tag: "b", body: '{"type":"trojan","server":"s.example.org","server_port":443,"password":"p","domain_resolver":"remote"}' }),
+        newNode({ tag: "c", body: '{"type":"trojan","server":"s.example.org","server_port":443,"password":"p","domain_resolver":"local"}' }),
+        newNode({ tag: "d", body: '{"type":"trojan","server":"s.example.org","server_port":443,"password":"p","domain_resolver":{"server":"local"}}' }),
+        newNode({ tag: "e", body: '{"type":"trojan","server":"s.example.org","server_port":443,"password":"p","domain_resolver":{"server":"local","strategy":"prefer_ipv4"}}' }),
       ),
     );
-    expect(cfg.outbounds[2]).toEqual({ type: "trojan", tag: "a", server: "s.example.org", server_port: 443, password: "p", domain_resolver: "local" });
+    expect(cfg.route.default_domain_resolver).toBe("local");
+    expect(cfg.outbounds[2]).toEqual({ type: "trojan", tag: "a", server: "s.example.org", server_port: 443, password: "p" });
     expect(cfg.outbounds[3].domain_resolver).toBe("remote");
+    expect(cfg.outbounds[4].domain_resolver).toBeUndefined();
+    expect(cfg.outbounds[5].domain_resolver).toBeUndefined();
+    expect(cfg.outbounds[6].domain_resolver).toEqual({ server: "local", strategy: "prefer_ipv4" });
   });
 
   it("leaves nodes out of the groups when asked", () => {

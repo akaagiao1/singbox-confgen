@@ -116,7 +116,7 @@ description: Modify a sing-box config.json made by singbox-confgen (the "sing-bo
 
 **让某些域名用指定的 DNS 解析**（典型：经 WireGuard、OpenConnect 等非 Tailscale 的 VPN 节点访问公司域名，要问内网 DNS，`detour` 填该节点）：网页的“DNS 分流”可以做。tailnet 后台配了 split DNS 的域名不用写，MagicDNS 已处理；没配的，服务器选 tailnet 的 DNS（`<tailnet>-dns`），并给该服务器开 `accept_default_resolvers`，否则会得到 NXDOMAIN。手改时在 DNS 第 1 步的位置加 `domain…` → 服务器的 `route` 规则，域名同时放进 `custom-dns-domains`，保证它前面的三条 IPv6 规则覆盖到；自定义服务器加进 `dns.servers`，直连访问时不写 `detour`（不能写 `direct`）。这只改解析者，流量走向仍由路由规则决定。
 
-**加节点**：放进 `outbounds`（WireGuard、OpenConnect、OpenVPN 是端点，放进 `endpoints`）；没写 `domain_resolver` 时加上 `"domain_resolver": "local"`（节点服务器是直连访问的）；要参与自动测速就加进 `auto` 的 `outbounds`。
+**加节点**：放进 `outbounds`（WireGuard、OpenConnect、OpenVPN 是端点，放进 `endpoints`）；节点不要重复写 `"domain_resolver": "local"`，由 `route.default_domain_resolver: "local"` 统一提供（节点服务器是直连访问的）；只有覆盖默认解析器或带 `strategy` 等选项时才写在节点上；要参与自动测速就加进 `auto` 的 `outbounds`。
 
 **加代理组**：`selector` 或 `urltest`，加进 `proxy` 的 `outbounds`。组不能为空，不能互相包含成环。
 

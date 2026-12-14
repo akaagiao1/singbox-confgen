@@ -27,6 +27,23 @@ describe("importing an existing sing-box config", () => {
     expect(notes.join()).toContain("cn-dns");
   });
 
+  it("drops a redundant local domain resolver but keeps overrides", () => {
+    const imported = importSingBoxConfig(JSON.stringify({
+      outbounds: [
+        { type: "trojan", tag: "a", server: "a.example.org", server_port: 443, password: "p", domain_resolver: "local" },
+        { type: "trojan", tag: "b", server: "b.example.org", server_port: 443, password: "p", domain_resolver: { server: "local" } },
+        { type: "trojan", tag: "c", server: "c.example.org", server_port: 443, password: "p", domain_resolver: "remote" },
+        { type: "trojan", tag: "d", server: "d.example.org", server_port: 443, password: "p", domain_resolver: { server: "local", strategy: "prefer_ipv4" } },
+      ],
+    }));
+    const bodies = imported.nodes.map((n) => JSON.parse(n.body));
+    expect(bodies[0].domain_resolver).toBeUndefined();
+    expect(bodies[1].domain_resolver).toBeUndefined();
+    expect(bodies[2].domain_resolver).toBe("remote");
+    expect(bodies[3].domain_resolver).toEqual({ server: "local", strategy: "prefer_ipv4" });
+    expect(imported.notes).toEqual([]);
+  });
+
   it("takes the tailnets with their DNS and routing options", () => {
     expect(tailnets.map((t) => t.tag)).toEqual(["home", "work"]);
     const [home, work] = tailnets;
