@@ -10,20 +10,11 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Textarea } from "@/components/ui/textarea";
 import { copyText } from "./clipboard";
 import { importConfig, type ImportResult } from "./importer";
-import { curlCommand } from "./subscription";
-
-/** The subscription URL if it is one; the dialog never requests it. */
-function subscriptionUrl(text: string): URL | null {
-  try {
-    const u = new URL(text.trim());
-    return u.protocol === "http:" || u.protocol === "https:" ? u : null;
-  } catch {
-    return null;
-  }
-}
+import { curlCommand, subscriptionUrl, type SubscriptionClient } from "./subscription";
 
 type Mode = "file" | "paste" | "url";
 
@@ -36,22 +27,34 @@ export function ImportDialog(props: {
   const id = useId();
   const [mode, setMode] = useState<Mode>("file");
   const [url, setUrl] = useState("");
+  const [client, setClient] = useState<SubscriptionClient>("clash");
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  const sub = mode === "url" ? subscriptionUrl(url) : null;
+  const sub = mode === "url" ? subscriptionUrl(url)?.url : null;
   const subName = sub ? sub.hostname : "";
+  const command = sub ? curlCommand(sub.href, client) : "";
 
   const reset = () => {
     setMode("file");
     setUrl("");
+    setClient("clash");
     setText("");
     setError("");
     setCopied(false);
   };
   const run = (content: string, name: string, source: string) => {
+    if (subscriptionUrl(content)?.surge) {
+      setUrl(content.trim());
+      setClient("surge");
+      setMode("url");
+      setText("");
+      setCopied(false);
+      setError("");
+      return;
+    }
     let result: ImportResult;
     try {
       result = importConfig(content);
@@ -82,7 +85,7 @@ export function ImportDialog(props: {
           setError("");
         }}
         rows={6}
-        placeholder={"proxies:\n  - name: …\n\n或者 vless://…、ss://…，或一整段 base64"}
+        placeholder={"[Proxy]\n香港 = trojan, hk.example.org, 443, password=…\n\n也可粘贴 JSON、YAML、分享链接或 base64"}
         spellCheck={false}
         aria-invalid={!!error}
         className="field-sizing-fixed max-h-60 font-mono text-base break-all md:text-xs/relaxed"
@@ -98,7 +101,7 @@ export function ImportDialog(props: {
         if (!open) reset();
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <form
           className="flex min-w-0 flex-col gap-4"
           onSubmit={(e) => {
@@ -159,7 +162,7 @@ export function ImportDialog(props: {
               <FileUp className="size-6 text-muted-foreground" aria-hidden />
               <span className="text-sm font-medium">选择文件，或拖到这里</span>
               <span className="text-xs text-muted-foreground">
-                sing-box 的 config.json、Clash（mihomo）的 .yaml，或从订阅地址下载的文件
+                sing-box JSON、Clash YAML、Surge .conf 或订阅文件
               </span>
             </button>
           )}
@@ -168,7 +171,7 @@ export function ImportDialog(props: {
             <>
               {pasteBox("配置或订阅内容")}
               <p className="-mt-2 text-xs text-muted-foreground">
-                sing-box 的 JSON、Clash 的 YAML，或订阅返回的分享链接（ss、vmess、vless、trojan、hysteria2、tuic、anytls 等，明文或 base64）、SIP008。
+                支持 sing-box JSON、Clash YAML、Surge 配置或单行节点、分享链接和 SIP008。Surge 配置和分享链接也可粘贴整段 base64。
               </p>
             </>
           )}
@@ -181,32 +184,56 @@ export function ImportDialog(props: {
                   id={`${id}-url`}
                   value={url}
                   onChange={(e) => {
-                    setUrl(e.target.value);
+                    const value = e.target.value;
+                    setUrl(value);
+                    setClient(subscriptionUrl(value)?.surge ? "surge" : "clash");
+                    setError("");
                     setCopied(false);
                   }}
-                  placeholder="https://"
+                  placeholder="https://… 或 surge:///install-config?url=…"
                   spellCheck={false}
                   autoComplete="off"
                   className="font-mono"
                 />
-                <FieldDescription>本页面不联网，不会访问也不会保存这个地址。填上后按下面的方式取得订阅内容，再粘贴或选择文件。</FieldDescription>
+                <FieldDescription>页面只在本地解析地址。请用下载命令或浏览器取回订阅内容，再粘贴或选择文件。</FieldDescription>
+                {url.trim() && !sub && <p className="text-xs text-destructive">请输入 HTTP(S) 订阅地址或有效的 Surge 配置安装链接。</p>}
               </Field>
               {sub && (
                 <div className="flex min-w-0 flex-col gap-2 rounded-md bg-muted/60 p-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium">请求格式</span>
+                    <ToggleGroup
+                      aria-label="订阅请求格式"
+                      variant="outline"
+                      spacing={0}
+                      value={[client]}
+                      onValueChange={(v) => {
+                        if (!v[0]) return;
+                        setClient(v[0] as SubscriptionClient);
+                        setCopied(false);
+                      }}
+                    >
+                      {(["clash", "surge"] as const).map((value) => (
+                        <ToggleGroupItem key={value} value={value} className="px-3 aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+                          {value === "surge" ? "Surge" : "Clash"}
+                        </ToggleGroupItem>
+                      ))}
+                    </ToggleGroup>
+                  </div>
                   <div className="flex items-start gap-2">
-                    <code className="min-w-0 flex-1 font-mono break-all">{curlCommand(sub.href)}</code>
+                    <code className="min-w-0 flex-1 font-mono break-all">{command}</code>
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon-sm"
                       aria-label="复制命令"
-                      onClick={async () => setCopied(await copyText(curlCommand(sub.href)))}
+                      onClick={async () => setCopied(await copyText(command))}
                     >
                       {copied ? <Check /> : <Copy />}
                     </Button>
                   </div>
                   <p className="text-muted-foreground">
-                    在终端运行这条命令（以 Clash 客户端的身份请求，多数面板会返回带代理组的 Clash 配置），然后选择得到的 subscription.yaml，或把内容粘贴到下方。
+                    在终端运行命令后，选择下载的 {client === "surge" ? "subscription.conf" : "subscription.yaml"}，或把内容粘贴到下方。
                   </p>
                   <p className="text-muted-foreground">
                     也可以
@@ -214,7 +241,8 @@ export function ImportDialog(props: {
                       在新标签页打开
                       <ExternalLink className="size-3" aria-hidden />
                     </a>
-                    ，全选复制页面上的内容。浏览器打开时面板通常返回 base64 编码的分享链接，只有节点、没有代理组；V2Board、Xboard 的地址后加上 <code className="font-mono">&amp;flag=meta</code> 可以拿到 Clash 配置。
+                    ，复制订阅内容。浏览器可能只返回节点分享链接。
+                    {client === "clash" && <>V2Board、Xboard 的订阅地址可尝试追加 <code className="font-mono">&amp;flag=meta</code> 获取 Clash 配置。</>}
                   </p>
                 </div>
               )}
@@ -244,7 +272,7 @@ export function ImportDialog(props: {
         <input
           ref={fileInput}
           type="file"
-          accept="application/json,.json,application/yaml,.yaml,.yml,text/plain,.txt"
+          accept="application/json,.json,application/yaml,.yaml,.yml,text/plain,.txt,.conf,.ini,.list,.surge"
           hidden
           onChange={(e) => {
             const f = e.target.files?.[0];

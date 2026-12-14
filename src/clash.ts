@@ -6,7 +6,7 @@
 import { parse } from "yaml";
 import { newGroup, newNode } from "./defaults";
 import type { ImportResult } from "./importer";
-import type { ProxyGroup, ProxyNode } from "./types";
+import type { ProxyGroup, ProxyNode, Tailnet } from "./types";
 
 type Json = Record<string, any>;
 
@@ -70,6 +70,7 @@ function dial(p: Json): Json {
   const strategy = IP_STRATEGY[p["ip-version"]];
   return clean({
     detour: typeof p["dialer-proxy"] === "string" && p["dialer-proxy"] ? p["dialer-proxy"] : undefined,
+    bind_interface: str(p["interface-name"]),
     tcp_fast_open: p.tfo ? true : undefined,
     tcp_multi_path: p.mptcp ? true : undefined,
     // Node addresses are resolved by the generator's `local` server; keep the address family.
@@ -105,16 +106,18 @@ function tls(p: Json, on: boolean, ignored: Set<string>): Json | undefined {
   const reality = p["reality-opts"];
   const fingerprint = String(p["client-fingerprint"] ?? "").toLowerCase();
   const utls = UTLS.includes(fingerprint) ? { enabled: true, fingerprint } : reality ? { enabled: true } : undefined;
-  // A certificate fingerprint pins the whole certificate; sing-box only pins public keys.
+  // Clash's fingerprint has no equivalent on 1.14. Surge can explicitly opt into 1.15 pins.
   if (p.fingerprint) ignored.add("fingerprint");
   const alpn = strings(p.alpn);
   return clean({
     enabled: true,
     server_name: str(p.servername) ?? str(p.sni),
+    disable_sni: p["disable-sni"] === true ? true : undefined,
     insecure: p["skip-cert-verify"] ? true : undefined,
     alpn: alpn.length ? alpn : undefined,
     certificate: p["ca-str"] ? [String(p["ca-str"])] : undefined,
     certificate_path: str(p.ca),
+    certificate_sha256: p["certificate-sha256"],
     utls,
     reality: reality
       ? clean({ enabled: true, public_key: str(reality["public-key"]), short_id: str(reality["short-id"]) })
@@ -220,6 +223,29 @@ interface Converted {
   helpers: { tag: string; body: Json }[];
 }
 
+/** Move dialing to the outer connection. A Surge policy can have independent inner TLS. */
+function withShadowTls(p: Json, body: Json, opts: Json): Converted {
+  const tag = `${p.name}-shadowtls`;
+  const fingerprint = String(opts["client-fingerprint"] ?? "").toLowerCase();
+  const version = int(opts.version) ?? 2;
+  const helper = clean({
+    type: "shadowtls",
+    ...server(p),
+    version,
+    password: version === 1 ? undefined : str(opts.password),
+    tls: clean({
+      enabled: true,
+      server_name: str(opts.host),
+      insecure: opts["skip-cert-verify"] ? true : undefined,
+      alpn: strings(opts.alpn).length ? strings(opts.alpn) : undefined,
+      utls: UTLS.includes(fingerprint) ? { enabled: true, fingerprint } : undefined,
+    }),
+    ...dial(p),
+  });
+  const { detour: _d, bind_interface: _b, tcp_fast_open: _t, tcp_multi_path: _m, domain_resolver: _r, ...inner } = body;
+  return { body: clean({ ...inner, detour: tag }), helpers: [{ tag, body: helper }] };
+}
+
 function shadowsocks(p: Json, ignored: Set<string>): Converted {
   const body: Json = {
     type: "shadowsocks",
@@ -247,29 +273,8 @@ function shadowsocks(p: Json, ignored: Set<string>): Converted {
         .join(";");
       if (opts.mux) ignored.add("plugin-opts.mux");
       return { body: clean(body), helpers: [] };
-    case "shadow-tls": {
-      // ShadowTLS is a separate outbound in sing-box: it dials the server and Shadowsocks runs over it.
-      const tag = `${p.name}-shadowtls`;
-      const fingerprint = String(p["client-fingerprint"] ?? "").toLowerCase();
-      const version = int(opts.version) ?? 2;
-      const helper = clean({
-        type: "shadowtls",
-        ...server(p),
-        version,
-        password: version === 1 ? undefined : str(opts.password),
-        tls: clean({
-          enabled: true,
-          server_name: str(opts.host),
-          insecure: p["skip-cert-verify"] ? true : undefined,
-          alpn: strings(opts.alpn).length ? strings(opts.alpn) : undefined,
-          utls: UTLS.includes(fingerprint) ? { enabled: true, fingerprint } : undefined,
-        }),
-        ...dial(p),
-      });
-      // The server stays (the editor expects one; ShadowTLS dials its own), the dial options move.
-      const { detour: _d, tcp_fast_open: _t, tcp_multi_path: _m, domain_resolver: _r, ...ss } = body;
-      return { body: clean({ ...ss, detour: tag }), helpers: [{ tag, body: helper }] };
-    }
+    case "shadow-tls":
+      return withShadowTls(p, body, { "client-fingerprint": p["client-fingerprint"], "skip-cert-verify": p["skip-cert-verify"], ...opts });
     default:
       return unsupported(`sing-box 不支持 ${p.plugin} 插件`);
   }
@@ -387,6 +392,9 @@ function convertProxy(p: Json, ignored: Set<string>): Converted {
         ...server(p),
         psk: str(p.psk),
         version: int(p.version),
+        reuse: p.reuse === true ? true : undefined,
+        userkey: str(p.userkey),
+        mode: str(p.mode),
         obfs_mode: str(p["obfs-opts"]?.mode),
         obfs_host: str(p["obfs-opts"]?.host),
         ...udp(p),
@@ -403,7 +411,8 @@ function convertProxy(p: Json, ignored: Set<string>): Converted {
         ...udp(p),
         ...dial(p),
       });
-    case "http":
+    case "http": {
+      const version = [2, 3].includes(p["http-version"]) ? p["http-version"] : undefined;
       return single({
         type: "http",
         ...server(p),
@@ -411,8 +420,11 @@ function convertProxy(p: Json, ignored: Set<string>): Converted {
         password: str(p.password),
         headers: headers(p.headers),
         tls: tls(p, !!p.tls, ignored),
+        version,
+        disable_version_fallback: version ? true : undefined,
         ...dial(p),
       });
+    }
     case "ssh": {
       const key = str(p["private-key"]);
       return single({
@@ -493,7 +505,7 @@ const GROUP_TYPES: Record<string, ProxyGroup["type"] | undefined> = {
  * A Go regular expression as a JavaScript one. mihomo users write `(?i)` for case-insensitive
  * matching, which JavaScript only takes as a flag; several patterns are separated by backticks.
  */
-function goRegexps(v: unknown): RegExp[] {
+export function goRegexps(v: unknown): RegExp[] {
   return String(v ?? "")
     .split("`")
     .filter(Boolean)
@@ -505,7 +517,7 @@ function goRegexps(v: unknown): RegExp[] {
     });
 }
 
-const shortList = (items: string[]) => (items.length > 10 ? `${items.slice(0, 10).join("、")} 等 ${items.length} 个` : items.join("、"));
+export const shortList = (items: string[]) => (items.length > 10 ? `${items.slice(0, 10).join("、")} 等 ${items.length} 个` : items.join("、"));
 
 export function isClashConfig(o: unknown): o is Json {
   return !!o && typeof o === "object" && !Array.isArray(o) && ("proxies" in o || "proxy-groups" in o);
@@ -522,7 +534,11 @@ export function importClashConfig(input: string | Json): ImportResult {
     }
   }
   if (!isClashConfig(config)) throw new Error("没有找到 proxies 或 proxy-groups，这不像是 Clash 配置");
+  return importProxyList(config);
+}
 
+/** Shared conversion for Clash, subscriptions, and Surge's normalized policies. */
+export function importProxyList(config: Json, tailnets: Tailnet[] = []): ImportResult {
   const notes: string[] = [];
   const proxies: Json[] = list(config.proxies).filter((p) => p && typeof p === "object" && p.name !== undefined);
   const clashGroups: Json[] = list(config["proxy-groups"]).filter((g) => g && typeof g === "object" && g.name !== undefined);
@@ -532,6 +548,9 @@ export function importClashConfig(input: string | Json): ImportResult {
   /** Clash name → node, for group members and detours. */
   const byName = new Map<string, ProxyNode>();
   const helpers = new Set<string>();
+  const wrapped = new Set<string>();
+  const reserved = new Set([...proxies, ...clashGroups].map((p) => String(p.name)));
+  for (const t of tailnets) reserved.add(t.tag);
   const skipped: string[] = [];
   const ignored = new Map<string, Set<string>>();
   for (const p of proxies) {
@@ -539,7 +558,16 @@ export function importClashConfig(input: string | Json): ImportResult {
     if (["direct", "dns", "reject"].includes(p.type)) continue;
     const fields = new Set<string>();
     try {
-      const { body, helpers: extra } = convertProxy(p, fields);
+      const converted = convertProxy(p, fields);
+      const shadow = p["shadow-tls-opts"];
+      const { body, helpers: extra } = shadow ? withShadowTls(p, converted.body, shadow) : converted;
+      for (const h of extra) {
+        const base = h.tag;
+        for (let i = 2; reserved.has(h.tag); i++) h.tag = `${base}-${i}`;
+        reserved.add(h.tag);
+        wrapped.add(name);
+        body.detour = h.tag;
+      }
       const node = newNode({ tag: name, body: pretty(body) });
       nodes.push(node);
       byName.set(name, node);
@@ -573,7 +601,7 @@ export function importClashConfig(input: string | Json): ImportResult {
       .map(String)
       .filter((h) => h !== "DIRECT");
     const nodesOf = hops.map((h) => byName.get(h));
-    if (!hops.length || nodesOf.some((n) => !n) || nodesOf.slice(1).some((n) => helpers.has(`${n!.tag}-shadowtls`))) {
+    if (!hops.length || nodesOf.some((n) => !n) || nodesOf.slice(1).some((n) => wrapped.has(n!.tag))) {
       notes.push(`relay 组「${name}」里有代理组、不支持的节点或 ShadowTLS 节点，无法转换为链式节点，已跳过`);
       continue;
     }
@@ -594,8 +622,8 @@ export function importClashConfig(input: string | Json): ImportResult {
     notes.push(`relay 组「${name}」已转换为链式节点：${hops.join(" → ")}`);
   }
 
-  // dialer-proxy may name a node (or a relay); the editor checks detours against nodes only.
-  const nodeTags = new Set(nodes.map((n) => n.tag));
+  // A detour may name a node (including a relay) or a Tailscale endpoint.
+  const nodeTags = new Set([...nodes.map((n) => n.tag), ...tailnets.map((t) => t.tag)]);
   const badDetours: string[] = [];
   for (const n of nodes) {
     const body = JSON.parse(n.body);
@@ -611,7 +639,9 @@ export function importClashConfig(input: string | Json): ImportResult {
   }
   if (badDetours.length) notes.push(`dialer-proxy 只能指向节点，以下已去掉（节点会直接连接）：${shortList(badDetours)}`);
 
-  if (!nodes.length) throw new Error("配置里没有可导入的节点");
+  if (!nodes.length && !tailnets.length) {
+    throw new Error(["配置里没有可导入的节点", ...notes].join("。"));
+  }
 
   // ---- groups ----
   const kept = clashGroups.filter((g) => GROUP_TYPES[g.type]);
@@ -628,6 +658,7 @@ export function importClashConfig(input: string | Json): ImportResult {
     }),
   );
   const groupId = new Map(groups.map((g) => [g.tag, g.id]));
+  const tailnetId = new Map(tailnets.map((t) => [t.tag, t.id]));
   const builtins = new Set<string>();
   const missing = new Set<string>();
   const usedProviders = new Set<string>();
@@ -656,15 +687,15 @@ export function importClashConfig(input: string | Json): ImportResult {
       }
       names.push(...all);
     }
-    const members: string[] = [];
+    const members = new Set<string>();
     for (const n of names) {
-      const id = byName.get(n)?.id ?? groupId.get(n);
+      const id = byName.get(n)?.id ?? tailnetId.get(n) ?? groupId.get(n);
       if (id && id !== groups[i].id) {
-        if (!members.includes(id)) members.push(id);
+        members.add(id);
       } else if (BUILTIN.includes(n)) builtins.add(n);
       else if (id !== groups[i].id) missing.add(n);
     }
-    groups[i].members = members;
+    groups[i].members = [...members];
   });
   if (badFilters.length) notes.push(`代理组 ${badFilters.join("、")} 的 filter 不是有效的正则表达式，已改为包含全部节点`);
   if (builtins.size) notes.push(`sing-box 的代理组不能包含 ${[...builtins].join("、")}，已从组中去掉`);
@@ -689,5 +720,5 @@ export function importClashConfig(input: string | Json): ImportResult {
   const offered = nodes.filter((n) => listed.has(n.id));
   for (const n of nodes) n.inGroups = offered.length ? listed.has(n.id) : !helpers.has(n.tag) && n.inGroups;
 
-  return { nodes, tailnets: [], groups: result, notes };
+  return { nodes, tailnets, groups: result, notes };
 }

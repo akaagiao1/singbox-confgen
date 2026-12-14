@@ -1,11 +1,12 @@
 // Import nodes and Tailscale tailnets from an existing sing-box config (any version close to
-// 1.14, including SFM's re-saved form), or nodes and groups from a Clash one (src/clash.ts).
+// 1.14, including SFM's re-saved form), a Clash profile, or a Surge profile or policy list.
 // Everything else in it (DNS, routing) is left out: the generator's own policy replaces it. The
 // exception is domains sent to a tailnet's DNS, which become DNS rules to that tailnet.
 
 import { importClashConfig, isClashConfig } from "./clash";
 import { RESERVED_TAGS, parseJsonc } from "./generate";
 import { decodeBase64, importShareLinks, importSip008, isSip008, shareLinks } from "./subscription";
+import { importSurgeConfig, isSurgeConfig } from "./surge";
 import { newDnsRule, newGroup, newNode, newTailnet } from "./defaults";
 import { ENDPOINT_TYPES, NODE_TYPES } from "./templates";
 import type { DnsRule, ProxyGroup, ProxyNode, Tailnet } from "./types";
@@ -110,17 +111,18 @@ function nodeBody(o: Json, keptResolvers: Set<string>): Json {
 }
 
 /**
- * A sing-box config (JSON), a Clash one (YAML, or the same as JSON) or what a subscription URL
+ * A sing-box config (JSON), a Clash one (YAML or JSON), Surge, or what a subscription URL
  * returns (also share links, plain or in base64, and SIP008 JSON), told apart by content.
  */
 export function importConfig(text: string): ImportResult {
   text = text.replace(/^\uFEFF/, "");
   if (/^\s*</.test(text)) throw new Error("这是一个网页，不是配置或订阅内容。订阅地址在浏览器里打开时，有的面板会返回网页：试试 curl 命令，或在地址后加上 &flag=meta");
-  const links = shareLinks(text);
+  // Panels can wrap an entire profile or a link list. Decode the payload just once.
+  const decoded = /^[\sA-Za-z0-9+/=_-]+$/.test(text) ? decodeBase64(text) : null;
+  const links = shareLinks(text, decoded);
   if (links) return importShareLinks(links);
-  // A whole config in base64, as a few panels send it.
-  const decoded = /^[\sA-Za-z0-9+/=_-]+$/.test(text) && !/^\s*\w+\s*:/.test(text) ? decodeBase64(text) : null;
-  if (decoded && /^\s*[{/]|^\s*[\w-]+\s*:/m.test(decoded)) return importConfig(decoded);
+  if (decoded) text = decoded;
+  if (isSurgeConfig(text)) return importSurgeConfig(text);
   if (!/^\s*[{/]/.test(text)) return importClashConfig(text);
   let parsed: unknown;
   try {

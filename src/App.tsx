@@ -1744,7 +1744,7 @@ function StartPage(props: {
               </>
             }
           >
-            从协议模板添加，或者直接导入客户端里正在用的配置（sing-box 的 JSON 或 Clash 的 YAML）、机场的订阅内容：节点、代理组和 Tailscale 带过来，DNS 和分流按这里的策略重写。
+            从协议模板添加，或导入 sing-box、Clash、Surge 配置和机场订阅。导入时会带上节点、代理组和 Tailscale，DNS 和分流按这里的策略重写。
             {!props.nodesReady && "现在还是示例节点。"}
           </Step>
           <Step
@@ -2548,7 +2548,7 @@ export default function App() {
 
             {tab === "nodes" && (
               <>
-                <Intro>每个节点是一段 sing-box 出站配置，可以按协议模板新加，也可以从现有的 sing-box、Clash 配置或订阅新建一套。拖动左侧手柄调整顺序，客户端里按此顺序显示。</Intro>
+                <Intro>每个节点是一段 sing-box 出站配置，可以按协议模板新加，也可以从现有的 sing-box、Clash、Surge 配置或订阅新建一套。拖动左侧手柄调整顺序，客户端里按此顺序显示。</Intro>
                 <ListHead title="节点" count={profile.nodes.length}>
                   <Button variant="ghost" onClick={() => setImporting(true)}>
                     <FileUp />
@@ -2763,7 +2763,7 @@ export default function App() {
               {errors.length
                 ? "有错误时 sing-box 可能无法加载这份配置。点击条目跳到对应位置。"
                 : examplesLeft
-                  ? "节点还是模板里的示例，需要换成你自己的服务器，或从现有的 sing-box、Clash 配置新建一套。"
+                  ? "节点还是模板里的示例，需要换成你自己的服务器，或从现有的 sing-box、Clash、Surge 配置新建一套。"
                   : warnings.length
                   ? "可以生成，但建议看一下这些提醒。点击条目跳到对应位置。"
                   : "没有发现问题，可以导入客户端。"}

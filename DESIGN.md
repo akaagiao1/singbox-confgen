@@ -109,14 +109,16 @@ DNS 分流里选择 tailnet 的 DNS 的规则：域名匹配 → `<标签>-dns`�
 
 - 核心策略只保留一套，不开放逐条编辑。规则之间相互依赖（race 规则的顺序、`speculative` 的位置等），随手改一条可能悄悄出错；需要深度定制的用户直接修改生成的 JSON。
 - 开放的策略选项：走代理时使用的 DNS 服务器；以及按域名指定 DNS 服务器的 DNS 分流（见第 1 节），它只改解析者，IPv6 策略照旧。除了三家预设，还可以选“自定义”，用一段 JSON 写任意 sing-box DNS 服务器（tcp/udp/tls/https/quic/h3），生成器填写 `tag: remote`，没写 `detour` 时补上 `proxy`。JSON 有误时报错，并暂时改用 Google，保证配置仍能加载。
-- 导入：直接读现有的 sing-box 或 Clash 配置（不再有本工具自己的导入导出格式）。sing-box 配置只取节点（代理类出站和 WireGuard/OpenConnect/OpenVPN 端点）和 Tailscale（端点，及其 DNS 服务器的 MagicDNS、默认 DNS，额外路由，是否在代理组里；交给 tailnet DNS 的域名转成 DNS 分流规则）。DNS 和分流规则由本工具的策略生成。
+- 导入时按内容识别 sing-box、Clash、Surge 配置或订阅。sing-box 配置只取节点（代理类出站和 WireGuard/OpenConnect/OpenVPN 端点）和 Tailscale（端点、MagicDNS、默认 DNS、额外路由和代理组成员关系）。交给 tailnet DNS 的域名转成 DNS 分流规则。其余 DNS 和分流规则由本工具的策略生成。
   - 节点引用的 `domain_resolver` 如果在新配置里不存在（例如 `cn-dns`），会去掉并说明。
   - 源配置有代理组时，不在任何组里的节点（例如 ShadowTLS 这种 detour 辅助节点）导入后也不加入默认代理组。
   - 总是新建一套配置，不并入正在编辑的配置；与本工具自带出站（`proxy`、`auto`、`direct`）重名的标签自动改名，detour 跟着改。
   - 测试：生成的配置再导入、再生成，节点、端点、DNS、路由规则完全一致；SFM 实际在用的配置也能正确导入。
   - 也能导入 Clash（mihomo）配置（YAML，或同样结构的 JSON，按内容自动识别）：`proxies` 逐个转换为等价的 sing-box 出站或端点，字段对照参考 Sub-Store 的 sing-box producer 和 xmdhs/clash2singbox。sing-box 表达不了的节点（ShadowsocksR、TUIC v4、xhttp 等传输、AmneziaWG、restls 等插件）跳过并列出；`shadow-tls` 插件拆成 ShadowTLS 辅助节点加 detour；`dialer-proxy` 指向节点时转为 `detour`，指向代理组时去掉并说明（这里的 detour 只接受节点）。
   - Clash 代理组：`select` → `selector`，`url-test` → `urltest`（`url`、`interval` 秒、`tolerance`）；`fallback`、`load-balance` 没有对应类型，改为 `urltest` 并说明；`relay` 展开成链式节点（后面每一跳复制一份并设 `detour`，最后一跳用组名，其他组仍可引用）。`include-all` 和 `filter`/`exclude-filter`/`exclude-type` 在导入时展开成具体成员（`(?i)` 转为忽略大小写）；`use` 引用的 proxy-providers 需要联网，不导入；`DIRECT`/`REJECT` 等内置策略不能当成员，去掉并说明；成员为空的组跳过，引用它的组随之去掉该成员。规则、DNS 不导入。
-  - Clash 的节点名和组名大多含中文、emoji 和空格，所以标签和组名只要求非空、首尾无空白、不含控制字符（sing-box 本身接受任意字符串）。
+  - [Surge](https://manual.nssurge.com/profile/format.html) 支持完整配置和独立的节点列表。按段解析 `[Proxy]` 和 `[Proxy Group]`，保留引号内的逗号、转义字符和 WireGuard 的 peer 记录。普通节点和组复用 Clash 的转换逻辑，WireGuard 和 Tailscale 通过 `section-name` 查找各自的配置段。`underlying-proxy` 指向节点时转为 `detour`，缺少上游或有循环时跳过受影响的链。Shadow TLS 拆成独立出站，外层连接负责拨号。
+  - [Surge 代理组](https://manual.nssurge.com/policy-groups/policy-including.html) 按显式成员、`include-other-group`、`include-all-proxies` 的顺序展开，`policy-regex-filter` 只筛选追加的成员。`smart`、`fallback`、`load-balance` 按自动测速导入并提示。外部 `policy-path`、`#!include` 不联网读取。安装链接和托管配置头只用来生成下载命令，普通 HTTP(S) 订阅也可手动选择 Clash 或 Surge 的 User-Agent。
+  - Clash 和 Surge 的节点名和组名大多含中文、emoji 和空格，所以标签和组名只要求非空、首尾无空白、不含控制字符（sing-box 本身接受任意字符串）。
 - 支持全平台（Apple、Android、Linux、Windows）。
 - 节点用 JSON 编辑（可写注释），从协议模板开始，覆盖 1.14 / 1.15 可作为代理节点的全部 20 种协议：16 种出站（含 1.15 新增的 Tailcat），加上 WireGuard、OpenConnect、OpenVPN、MASQUE（1.15 新增）四种端点（WireGuard 出站在 1.14 中只剩空壳，必须用端点）。
   - 生成器只负责：填写 `tag`；`type` 为端点类型的放进 `endpoints`，其余放进 `outbounds`；没写 `domain_resolver` 时补上 `local`（节点服务器是直连访问的）；勾选“加入默认代理组”的节点进入 `proxy` 和 `auto`（这两个是本工具自带的默认代理组；用户代理组的成员另在代理组页设置，与这个开关无关）。

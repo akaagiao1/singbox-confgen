@@ -6,6 +6,17 @@ export const b64url = (s: string) => Buffer.from(s, "utf8").toString("base64url"
 const vmessLink = (o: object) => `vmess://${b64(JSON.stringify(o))}`;
 export const UUID = "b831381d-6324-4d53-ad4f-8cda48b30811";
 
+const ssEndpoint = b64("aes-128-gcm:inner@ss.example.org:443");
+const shadow = b64url(JSON.stringify({ version: "3", host: "cover.example.org", password: "outer" }));
+export const SURGE_LINKS = [
+  `vmess://${b64(`aes-128-gcm:${UUID}@vm.example.org:443`)}?remarks=VM&tls=1&peer=vm.example.org&obfs=websocket&obfsParam=www.example.org&path=%2Fchat`,
+  `ss://${ssEndpoint}?shadow-tls=${shadow}#SS`,
+  `ss://${ssEndpoint}?plugin=shadow-tls%3Bversion%3D3%3Bhost%3Dcover.example.org%3Bpassword%3Douter#Plugin`,
+  "snell://a%2Bb@snell.example.org:8443?obfs=http&obfs-host=cdn.example.org#Snell",
+  "ssh://user:p%40ss@host:22#SSH",
+  "trojan-go://pw@host:443?type=ws&host=cdn.example.org&path=%2Fws#TJ",
+];
+
 export const LINKS = [
   `ss://${b64url("aes-256-gcm:pass")}@ss.example.org:8388#${encodeURIComponent("🇭🇰 香港 SS")}`,
   `ss://${encodeURIComponent("2022-blake3-aes-128-gcm:AAAAAAAAAAAAAAAAAAAAAA==")}@ss2.example.org:443?uot=1#SS2022`,

@@ -7,7 +7,7 @@ import { fitImport, importConfig } from "../src/importer";
 import { blueprintProfile, newDnsRule, newGroup, newNode, newRule, newTailnet } from "../src/defaults";
 import { TEMPLATES } from "../src/templates";
 import type { Profile } from "../src/types";
-import { LINKS, b64 } from "./subscription-links";
+import { LINKS, SURGE_LINKS, UUID, b64 } from "./subscription-links";
 
 const DUMMY: Record<string, string> = {
   password: "dummy-pass",
@@ -196,6 +196,28 @@ export function sampleProfiles(): SampleProfile[] {
     // Everything the Clash importer maps, as it comes out of an import.
     const { nodes, groups } = fitImport(importConfig(readFileSync(new URL("./fixtures/clash-mihomo.yaml", import.meta.url), "utf8")));
     samples.push({ name: "clash-import", profile: { ...blueprintProfile(), nodes, groups } });
+  }
+  {
+    const { nodes, groups, tailnets } = fitImport(importConfig(readFileSync(new URL("./fixtures/surge.conf", import.meta.url), "utf8")));
+    const p = blueprintProfile();
+    p.settings.tailnets = tailnets;
+    samples.push({ name: "surge-import", profile: { ...p, nodes, groups } });
+    const links = fitImport(importConfig(b64(SURGE_LINKS.join("\n"))));
+    samples.push({ name: "surge-links", profile: { ...blueprintProfile(), nodes: links.nodes } });
+    const policies = importConfig([
+      `Legacy = vmess, vm.example.org, 80, username=${UUID}, vmess-aead=false`,
+      "Gecko = hysteria2, hy.example.org, 443, password=pw, gecko-password=secret",
+      "Off = https, other.example.org, 443, sni=off, server-cert-verify-name=cert.example.org",
+      "Entry = snell, entry.example.org, 443, psk=pw, version=4, shadow-tls-password=secret, interface=en2",
+      "Exit = trojan, exit.example.org, 443, password=pw, underlying-proxy=Entry",
+    ].join("\n"));
+    samples.push({ name: "surge-policies", profile: { ...blueprintProfile(), nodes: policies.nodes } });
+    const next = importConfig([
+      "H2 = h2-connect, h2.example.org, 443, username=user, password=pw",
+      "H3 = masque, h3.example.org, 443, username=user, password=pw",
+      `Pinned = https, web.example.org, 443, server-cert-fingerprint-sha256=${"ab".repeat(32)}`,
+    ].join("\n"));
+    samples.push({ name: "surge-1.15", profile: { ...blueprintProfile(), nodes: next.nodes }, minVersion: "1.15" });
   }
   {
     // Every kind of share link, as a base64 subscription delivers them.

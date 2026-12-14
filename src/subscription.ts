@@ -1,5 +1,5 @@
 // Subscription content: what a subscription URL returns when fetched by hand (the page itself
-// makes no network requests). Panels answer with a Clash config, base64 of share links, plain
+// makes no network requests). Panels answer with a Clash or Surge config, base64 of share links, plain
 // share links, SIP008 JSON or a sing-box config, depending on the URL and the client asking.
 // Share links and SIP008 servers are read into the proxy dicts a Clash (mihomo) config holds, so
 // src/clash.ts does the conversion to sing-box for every format. The link parsing follows
@@ -8,6 +8,7 @@
 
 import { importClashConfig } from "./clash";
 import type { ImportResult } from "./importer";
+import { shadowTls, snellOptions, tlsIdentity } from "./surge";
 
 type Json = Record<string, any>;
 
@@ -34,18 +35,10 @@ const decode = (s: string): string => {
 };
 
 /** Share links one per line, as plain text or base64; the first line decides. */
-export function shareLinks(text: string): string[] | null {
-  const lines = (t: string) =>
-    t
-      .split(/[\r\n]+/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-  const plain = lines(text);
-  if (plain.length && LINK.test(plain[0])) return plain;
-  const decoded = plain.length ? decodeBase64(text) : null;
-  if (decoded === null) return null;
-  const inner = lines(decoded);
-  return inner.length && LINK.test(inner[0]) ? inner : null;
+export function shareLinks(text: string, decoded: string | null = decodeBase64(text)): string[] | null {
+  const content = (decoded ?? text).trimStart();
+  if (!LINK.test(content)) return null;
+  return content.split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
 }
 
 /** A share link split into its parts, without the URL parser's rules for special schemes. */
@@ -166,7 +159,7 @@ function vless(l: Link, type: "vless" | "trojan" | "vmess"): Json {
     port: port(l, 443),
     ...(type === "trojan" ? { password: decode(l.user) } : { uuid: decode(l.user) }),
     ...(type === "vmess" ? { alterId: 0, cipher: param(l, "encryption") ?? "auto" } : {}),
-    flow: type === "vless" ? param(l, "flow") : undefined,
+    flow: type === "vless" ? param(l, "flow")?.replace(/^xtls-rprx-vision-udp443$/, "xtls-rprx-vision") : undefined,
     encryption: type === "vless" ? param(l, "encryption") : undefined,
     "packet-encoding": param(l, "packetencoding"),
     udp: true,
@@ -179,11 +172,40 @@ function vless(l: Link, type: "vless" | "trojan" | "vmess"): Json {
   });
 }
 
-/** vmess:// as v2rayN writes it (base64 JSON), or in the URI form Xray proposed. */
-function vmess(s: string): Json {
-  const l = splitLink(s);
+/** Shadowrocket encodes cipher:uuid@host:port, leaving transport settings in the query. */
+function shadowrocketVmess(l: Link, decoded: string): Json {
+  const endpoint = splitLink(`vmess://${decoded}`);
+  const [cipher, uuid] = endpoint.user.split(":");
+  if (!cipher || !uuid || !endpoint.host) throw new Error("VMess 链接格式无效");
+  const obfs = param(l, "obfs")?.toLowerCase() ?? "none";
+  const net = obfs === "websocket" ? "ws" : obfs === "none" ? "tcp" : obfs;
+  let host = param(l, "obfsparam", "host");
+  if (host?.startsWith("{")) {
+    try {
+      const headers = JSON.parse(host);
+      host = headers.Host ?? headers.host;
+    } catch {
+      throw new Error("VMess obfsParam 格式无效");
+    }
+  }
+  return clean({
+    name: l.name || param(l, "remarks"),
+    type: "vmess",
+    server: endpoint.host,
+    port: port(endpoint),
+    uuid,
+    cipher: cipher === "chacha20-ietf-poly1305" ? "chacha20-poly1305" : cipher,
+    alterId: param(l, "alterid", "aid") ?? 0,
+    ...tlsFields(l, flag(param(l, "tls"))),
+    ...transportFields(net, host, param(l, "path"), { service: param(l, "servicename") }),
+  });
+}
+
+/** VMess in v2rayN JSON, Shadowrocket or Xray URI form. */
+function vmess(l: Link): Json {
   const json = decodeBase64(decode(l.body));
   if (json === null) return { name: l.name, ...vless(l, "vmess") };
+  if (!json.trimStart().startsWith("{") && json.includes("@")) return shadowrocketVmess(l, json);
   let v: Json;
   try {
     v = JSON.parse(json);
@@ -234,6 +256,13 @@ function ssPlugin(spec: string): Json {
   if (name === "obfs-local" || name === "simple-obfs" || name === "obfs") {
     return { plugin: "obfs", "plugin-opts": clean({ mode: opts.get("obfs") ?? "http", host: opts.get("obfs-host") }) };
   }
+  if (name === "shadow-tls") {
+    return { plugin: name, "plugin-opts": shadowTls({
+      "shadow-tls-version": opts.get("version") ?? "2",
+      "shadow-tls-sni": opts.get("host") ?? opts.get("sni"),
+      "shadow-tls-password": opts.get("password"),
+    }) };
+  }
   if (name === "v2ray-plugin") {
     return {
       plugin: "v2ray-plugin",
@@ -250,22 +279,35 @@ function ssPlugin(spec: string): Json {
 }
 
 /** ss:// in SIP002 form (userinfo in base64, or percent-encoded for 2022 ciphers) or the legacy one. */
-function shadowsocks(s: string): Json {
-  let l = splitLink(s);
+function shadowsocks(l: Link): Json {
   if (!l.user) {
     // Legacy: the whole `method:password@host:port` in base64.
     const inner = decodeBase64(decode(l.body));
     if (inner === null || !inner.includes("@")) throw new Error("链接格式无效");
-    const hash = s.indexOf("#");
-    const beforeHash = hash < 0 ? s : s.slice(0, hash);
-    const q = beforeHash.indexOf("?");
-    l = { ...splitLink(`ss://${inner}${q < 0 ? "" : beforeHash.slice(q)}`), name: l.name };
+    l = { ...splitLink(`ss://${inner}`), query: l.query, name: l.name };
   }
   const plain = decode(l.user);
   const userinfo = plain.includes(":") ? plain : decodeBase64(plain);
   if (!userinfo || !userinfo.includes(":")) throw new Error("链接格式无效");
   const i = userinfo.indexOf(":");
   const plugin = param(l, "plugin");
+  const shadow = param(l, "shadow-tls");
+  let pluginFields: Json = {};
+  if (shadow) {
+    if (plugin) throw new Error("不能同时指定 plugin 和 shadow-tls");
+    let opts: Json;
+    try {
+      opts = JSON.parse(decodeBase64(shadow) ?? shadow);
+      if (!opts || typeof opts !== "object" || typeof opts.password !== "string") throw new Error();
+    } catch {
+      throw new Error("Shadow TLS 参数格式无效");
+    }
+    pluginFields = { "shadow-tls-opts": shadowTls({
+      "shadow-tls-version": String(opts.version ?? 2),
+      "shadow-tls-sni": opts.host ?? opts.sni,
+      "shadow-tls-password": opts.password,
+    }) };
+  } else if (plugin) pluginFields = ssPlugin(plugin);
   return clean({
     type: "ss",
     server: l.host,
@@ -274,7 +316,7 @@ function shadowsocks(s: string): Json {
     password: userinfo.slice(i + 1),
     udp: true,
     "udp-over-tcp": flag(param(l, "uot", "udp-over-tcp")) || undefined,
-    ...(plugin ? ssPlugin(plugin) : {}),
+    ...pluginFields,
   });
 }
 
@@ -292,7 +334,6 @@ function hysteria2(l: Link): Json {
     sni: param(l, "sni", "peer"),
     "skip-cert-verify": flag(param(l, "insecure", "allowinsecure")) || undefined,
     alpn: csv(param(l, "alpn")),
-    fingerprint: param(l, "pinsha256"),
     up: param(l, "up", "upmbps"),
     down: param(l, "down", "downmbps"),
   });
@@ -319,6 +360,7 @@ function hysteria(l: Link): Json {
 function tuic(l: Link): Json {
   const user = decode(l.user);
   const i = user.indexOf(":");
+  if (i < 0 && !/^[a-f0-9-]{36}$/i.test(user)) throw new Error("sing-box 不支持 TUIC v4");
   return clean({
     type: "tuic",
     server: l.host,
@@ -355,6 +397,7 @@ function wireguard(l: Link): Json {
     "private-key": decode(l.user),
     "public-key": param(l, "publickey", "public-key"),
     "pre-shared-key": param(l, "presharedkey", "pre-shared-key"),
+    "persistent-keepalive": param(l, "keepalive", "persistent-keepalive"),
     ip: address.find((a) => !a.includes(":")),
     ipv6: address.find((a) => a.includes(":")),
     reserved,
@@ -371,26 +414,29 @@ function ssrName(s: string): string {
 }
 
 /** One share link as a Clash proxy dict, named by its fragment or, failing that, its server. */
-export function linkToProxy(s: string): Json {
-  const scheme = s.slice(0, s.indexOf(":")).toLowerCase();
+export function linkToProxy(s: string, notes = new Set<string>()): Json {
+  const l = splitLink(s);
+  const scheme = l.scheme;
   let p: Json;
   switch (scheme) {
     case "ss":
-      p = { name: splitLink(s).name, ...shadowsocks(s) };
+      p = { name: l.name, ...shadowsocks(l) };
       break;
     case "ssr":
       return { name: ssrName(s), type: "ssr" };
     case "vmess":
-      p = vmess(s);
+      p = vmess(l);
       break;
     case "vless":
+    case "trojan-go":
     case "trojan": {
-      const l = splitLink(s);
-      p = { name: l.name, ...vless(l, scheme) };
+      if (scheme === "trojan-go" && (param(l, "plugin") || (param(l, "encryption") ?? "none") !== "none")) {
+        throw new Error("无法转换 Trojan-Go 的插件或额外加密");
+      }
+      p = { name: l.name, ...vless(l, scheme === "trojan-go" ? "trojan" : scheme) };
       break;
     }
     default: {
-      const l = splitLink(s);
       const body = (): Json => {
         switch (scheme) {
           case "hysteria2":
@@ -401,6 +447,15 @@ export function linkToProxy(s: string): Json {
             return hysteria(l);
           case "tuic":
             return tuic(l);
+          case "snell": {
+            const o = { ...Object.fromEntries(l.query), version: param(l, "version") ?? "4", psk: decode(l.user) || param(l, "psk") };
+            return { type: "snell", server: l.host, port: port(l), ...snellOptions(o, notes) };
+          }
+          case "ssh": {
+            const auth = credentials(l);
+            if (!auth.username || !auth.password || param(l, "private-key", "pk")) throw new Error("SSH 分享链接需要用户名和密码");
+            return clean({ type: "ssh", server: l.host, port: port(l, 22), ...auth, "host-key": csv(param(l, "hk")) });
+          }
           case "anytls":
             return clean({
               type: "anytls",
@@ -416,8 +471,13 @@ export function linkToProxy(s: string): Json {
           case "socks5":
           case "socks5h":
             return { type: "socks5", server: l.host, port: port(l, 1080), ...credentials(l), udp: true };
+          case "socks5+tls":
+            throw new Error("sing-box 不支持 SOCKS5 over TLS");
+          case "tt":
+            throw new Error("sing-box 不支持 Trust Tunnel");
           case "http":
           case "https":
+            if (l.host.includes("/") || l.port.includes("/")) throw new Error("带路径的是网页或订阅地址");
             return clean({ type: "http", server: l.host, port: port(l, scheme === "https" ? 443 : 80), ...credentials(l), tls: scheme === "https" || undefined });
           case "wireguard":
           case "wg":
@@ -428,6 +488,17 @@ export function linkToProxy(s: string): Json {
       };
       p = { name: l.name, ...body() };
     }
+  }
+  if (p.tls || ["hysteria", "hysteria2", "tuic", "anytls", "trojan"].includes(p.type)) {
+    const sni = p.servername ?? p.sni ?? param(l, "sni", "peer", "servername");
+    const verify = param(l, "vcn", "server-cert-verify-name");
+    const pin = param(l, "pinsha256", "pcs", "server-cert-fingerprint-sha256");
+    if (sni === "off") delete p.servername;
+    Object.assign(p, tlsIdentity(p.server, sni, verify, pin, notes));
+    if (p["skip-cert-verify"] === undefined && flag(param(l, "allowinsecure", "insecure", "allow-insecure", "skip-cert-verify"))) {
+      p["skip-cert-verify"] = true;
+    }
+    if (!p.alpn && param(l, "alpn")) p.alpn = csv(param(l, "alpn"));
   }
   if (!p.name) p.name = p.server ? `${p.server}:${p.port}` : scheme;
   return p;
@@ -469,28 +540,59 @@ function importProxies(proxies: Json[], notes: string[]): ImportResult {
 }
 
 export function importShareLinks(links: string[]): ImportResult {
+  if (links.length === 1 && /^surge(?:config)?:\/\//i.test(links[0])) {
+    throw new Error("请在「订阅地址」里粘贴 Surge 安装链接，再导入下载的配置文件");
+  }
   // The subscription URL itself, pasted where its content should go.
-  if (links.length === 1 && /^https?:\/\/[^/?#]+[/?]./i.test(links[0])) {
+  if (links.length === 1 && /^https?:\/\/[^/?#]+[/?]./i.test(links[0]) && !/^https?:\/\/[^/?#]+:\d+\/?\?/i.test(links[0])) {
     throw new Error("这是一个网址，不是订阅内容。本页面不联网：请先用浏览器或 curl 打开订阅地址，再把得到的内容粘贴进来");
   }
   const proxies: Json[] = [];
+  const notes = new Set<string>();
   const bad: string[] = [];
-  for (const s of links) {
+  for (const [index, s] of links.entries()) {
     if (!LINK.test(s)) continue;
     try {
-      proxies.push(linkToProxy(s));
+      proxies.push(linkToProxy(s, notes));
     } catch (e) {
-      bad.push(`${s.slice(0, 40)}${s.length > 40 ? "…" : ""}（${(e as Error).message}）`);
+      bad.push(`第 ${index + 1} 条 ${s.split(":", 1)[0]}（${(e as Error).message}）`);
     }
   }
-  return importProxies(proxies, bad.length ? [`无法解析的链接，已跳过：${bad.join("、")}`] : []);
+  if (bad.length) notes.add(`无法解析的链接，已跳过：${bad.join("、")}`);
+  return importProxies(proxies, [...notes]);
 }
 
 export function importSip008(o: Json): ImportResult {
   return importProxies(sip008(o), []);
 }
 
-/** A ready-made `curl` command fetching the subscription as a Clash (mihomo) client would. */
-export function curlCommand(url: string): string {
-  return `curl -fsSL -A 'clash.meta' '${url.replace(/'/g, "'\\''")}' -o subscription.yaml`;
+export type SubscriptionClient = "clash" | "surge";
+
+/** Unwrap an install URL or a standalone managed-profile header without fetching it. */
+export function subscriptionUrl(text: string): { url: URL; surge: boolean } | null {
+  const raw = text.trim();
+  if (/[\r\n]/.test(raw)) return null;
+  const managed = /^#!MANAGED-CONFIG\s+(\S+)/i.exec(raw);
+  const install = /^surge(?:config)?:\/\/\/?install-config\?/i.test(raw);
+  try {
+    // Some providers embed the URL literally. URLSearchParams would truncate it at '&'
+    // and turn '+' in the token into a space. Decode only an encoded wrapper, exactly once.
+    let address = managed?.[1] ?? raw;
+    if (install) {
+      const value = /[?&]url=(.*)$/i.exec(raw)?.[1] ?? "";
+      address = /^https?:\/\//i.test(value) ? value : decodeURIComponent(value.split(/[&#]/, 1)[0]);
+    }
+    if (!/^https?:\/\//i.test(address) || /[\r\n\t]/.test(address)) return null;
+    const url = new URL(address);
+    return { url, surge: install || !!managed || /\.conf$/i.test(url.pathname) };
+  } catch {
+    return null;
+  }
+}
+
+/** Ask the panel for the chosen client's format. Keep the URL quoted as one shell argument. */
+export function curlCommand(url: string, client: SubscriptionClient = "clash"): string {
+  const agent = client === "surge" ? "Surge/6.0" : "clash.meta";
+  const extension = client === "surge" ? "conf" : "yaml";
+  return `curl -fsSL -A '${agent}' '${url.replace(/'/g, "'\\''")}' -o subscription.${extension}`;
 }

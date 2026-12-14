@@ -22,13 +22,50 @@
 
 每条策略都在日常使用中实测过，生成的配置在 Linux、macOS、Windows 上用官方 `sing-box check` 检查过。完整的设计理由见 [DESIGN.md](DESIGN.md)。
 
+## 生成的配置
+
+- **并行 DNS**。Non-CN 模式下，对无法仅凭域名决定走向的 A 记录查询，用 `evaluate`、`race` 和 `speculative` 并行查询本地和远程 DNS。本地在 500 ms 内返回国内或内网 IP 时优先采用本地结果，否则采用远程结果。见 [DNS 策略](DESIGN.md#2-dns-策略)。
+- **动态检测公网 IPv6 地址**。sing-box 运行时通过 `default_interface_address` 检查默认网卡是否有公网 IPv6 地址，并据此控制直连域名的 AAAA 响应和国内 IPv6 连接的回退。iOS 已实测，Android 待验证。见 [IPv6 策略](DESIGN.md#3-ipv6-策略)。
+- **真实 IP（RealIP）与反向映射（Reverse Mapping）**。DNS 返回真实地址，并默认启用 `dns.reverse_mapping`。应用只带目标 IP 建立连接时，路由可以用已记录的 DNS 应答找回域名。见 [反向映射文档](https://sing-box.sagernet.org/en/docs/configuration/dns/#reverse_mapping)。
+- **新版 HTTP Client**。用 sing-box 1.14 的 `http_clients` 和 `route.default_http_client` 配置远程规则集下载，下载请求跟随 `proxy` 当前选中的出口。见 [规则集文档](https://sing-box.sagernet.org/en/docs/configuration/rule-set/#http_client)。
+- **Tailscale 集成**。可配置多个 tailnet，支持 MagicDNS、分域 DNS、子网路由，也可选用 Tailscale 出口节点。见 [Tailscale 配置设计](DESIGN.md#4-tailscale)。
+
 ## 三步上手
 
-1. **填节点**：从协议模板添加，或者导入客户端里正在用的配置：sing-box 的 `config.json`（节点和 Tailscale），或 Clash（mihomo）的 YAML（节点和代理组）；也可以导入机场订阅的内容（Clash YAML、明文或 base64 的分享链接、SIP008）。DNS 和分流按这里的策略重写。
+1. **填节点**。从协议模板添加，或导入 sing-box JSON、Clash（mihomo）YAML、[Surge 配置](#导入-surge) 或机场订阅（分享链接、Base64、SIP008）。导入会新建一套配置，DNS 和分流按这里的策略重新生成。
 2. **选默认模式**：GFWList、Non-CN、Global、Direct 四种都会写进配置，在客户端里随时切换。被墙但不在 gfwlist 里的网站，加进自定义代理域名。
 3. **下载 `config.json`**：导入 SFM、SFI、SFA，或运行 `sing-box run -c config.json`。需要 sing-box **1.14** 及以上。
 
 最后一件事：浏览器的“安全 DNS”（DoH）请保持“自动”或关闭。手动指定 DoH 服务商会绕过 sing-box 的 DNS 分流。
+
+## 导入 Surge
+
+打开「从配置或订阅新建」，选择 `.conf` 文件或粘贴内容。可以导入完整配置、独立的节点列表或单行节点，也可以粘贴整段 Base64。下面的示例会生成两个节点和一个手动选择组，使用时请替换示例地址和密码。
+
+```ini
+[Proxy]
+香港 = trojan, hk.example.org, 443, password=example, sni=hk.example.org
+日本 = snell, jp.example.org, 443, psk=example, version=4
+
+[Proxy Group]
+手动选择 = select, 香港, 日本
+```
+
+**分享链接**可以一行一个粘贴。支持 `snell://`、`ssh://`、`trojan-go://`、Shadowrocket 的 VMess 和 SS + Shadow TLS 等格式。`snell://` 未写版本时按 v4 处理，Surge 配置里的 Snell 节点请明确填写 `version`。
+
+**订阅地址**可以是 HTTP(S) 地址、[Surge 安装链接](https://manual.nssurge.com/tools/url-scheme.html)（`surge:///install-config?url=…`）或单独一行 `#!MANAGED-CONFIG …`。在「订阅地址」里选择 Surge 请求格式，复制页面生成的 `curl` 命令，在本机下载 `subscription.conf` 后导入。页面不会自动访问订阅或保存地址。
+
+| [Surge 配置](https://manual.nssurge.com/policies/overview.html) | 导入结果 |
+|---|---|
+| `[Proxy]` | 支持 Shadowsocks、Snell、VMess、VLESS、Trojan、Hysteria 2、TUIC v5、AnyTLS、HTTP(S)、SOCKS5、SSH 密码认证。可以保留 TCP 节点的 Shadow TLS 和指向其他节点的 `underlying-proxy`。 |
+| `[WireGuard 名称]`、`[Tailscale 名称]` | 按节点的 `section-name` 读取对应配置段。使用交互登录的 Tailscale 需要在新客户端重新登录。 |
+| `[Proxy Group]` | 保留手动选择、自动测速和嵌套组。`include-all-proxies`、`include-other-group` 和名称筛选在导入时展开。`fallback`、`load-balance`、`smart` 转成自动测速并提示。 |
+
+导入前请核对预览里的兼容性提示。
+
+- [Snell](https://sing-box.sagernet.org/en/docs/configuration/outbound/snell/) v4 和 v6 按原版本导入，v5 按 v4 转换，QUIC 使用普通 UDP 转发。
+- `h2-connect`、`masque` 分别使用 [HTTP/2 和 HTTP/3 出站](https://sing-box.sagernet.org/en/docs/configuration/outbound/http/)，这两种代理和[服务器证书指纹固定](https://sing-box.sagernet.org/configuration/shared/tls/#certificate_sha256)需要 sing-box 1.15+。
+- 无法转换的节点（如 TUIC v4、SOCKS5-TLS、XHTTP）、上游缺失或循环的代理链会跳过并说明原因。`#!include` 和 `policy-path` 引用的外部列表需自行取回，建议把对应节点一并粘贴到 `[Proxy]` 下。
 
 ## 隐私
 
@@ -140,6 +177,7 @@ git push --follow-tags
 - `src/legacy.ts`：把旧版（表单）保存的服务器迁移为 JSON 节点。
 - `src/importer.ts`：从现有 sing-box 配置导入节点和 Tailscale。
 - `src/clash.ts`：从 Clash（mihomo）配置导入节点和代理组。
+- `src/surge.ts` 解析 Surge 配置、独立节点列表和策略组，复用 `src/clash.ts` 的节点转换逻辑。
 - `src/subscription.ts`：识别订阅内容（分享链接、base64、SIP008），把分享链接读成 Clash 的代理字段，再交给 `src/clash.ts` 转换；解析规则参照 mihomo 和 Sub-Store。
 - `src/import-dialog.tsx`：导入对话框（文件、粘贴、订阅地址的取回方式）。
 - `src/App.tsx`：界面；`src/storage.ts`：本地保存和导入时的兼容处理。
@@ -152,5 +190,6 @@ git push --follow-tags
 - `test/schema.test.ts`：用 sing-box 1.14.3 与 1.15.0-alpha.17 官方 JSON schema（`test/fixtures/sing-box-*.schema.json`）校验所有示例配置。
 - `test/storage.test.ts`：多套配置的存储和旧数据迁移。
 - `test/subscription.test.ts`：各协议分享链接、SIP008 和 base64 订阅的导入，以及生成的配置符合 schema。
+- `test/surge.test.ts` 覆盖 Surge 配置、节点、代理组和安装链接。`test/fixtures/surge.conf` 同时用于 schema 和 `sing-box check` 验证。
 - `skills/sing-box-best-practice/`：给 AI 编程助手用的 skill，说明如何修改生成的配置。
 - `scripts/`：下载并校验官方 sing-box（`fetch-sing-box.py`），对示例配置跑 `sing-box check`（`singbox-check.ts`）。
