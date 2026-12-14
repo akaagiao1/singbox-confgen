@@ -318,6 +318,8 @@ export function tailnetEndpoint(t: Tailnet): { endpoint?: Json; hasExitNode?: bo
   if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "必须是一个 JSON 对象" };
   // The exit node has its own field; one left in the JSON is dropped (validate() points it out).
   const { type: _type, tag: _tag, exit_node: _exit, ...rest } = body as Json;
+  // Same route-default redundancy as proxy nodes: only an override belongs here.
+  if (isDefaultDomainResolver(rest.domain_resolver)) delete rest.domain_resolver;
   const exitNode = t.exitNode.trim();
   return {
     endpoint: { type: "tailscale", tag: t.tag, ...rest, ...(exitNode ? { exit_node: exitNode } : {}) },

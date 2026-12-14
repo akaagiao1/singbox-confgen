@@ -1041,6 +1041,21 @@ describe("Tailscale", () => {
     expect(cfg.endpoints).toEqual([{ type: "tailscale", tag: "home", hostname: "h" }]);
   });
 
+  it("drops a redundant local domain resolver but keeps overrides", () => {
+    const cfg = gen(withTailnets(
+      newTailnet({ tag: "a", endpoint: '{"domain_resolver":"local"}' }),
+      newTailnet({ tag: "b", endpoint: '{"domain_resolver":{"server":"local"}}' }),
+      newTailnet({ tag: "c", endpoint: '{"domain_resolver":"remote"}' }),
+      newTailnet({ tag: "d", endpoint: '{"domain_resolver":{"server":"local","strategy":"prefer_ipv4"}}' }),
+    ));
+    expect(cfg.endpoints.map((e: any) => e.domain_resolver)).toEqual([
+      undefined,
+      undefined,
+      "remote",
+      { server: "local", strategy: "prefer_ipv4" },
+    ]);
+  });
+
   /** A tailnet without MagicDNS, and DNS rules sending these domains to its DNS. */
   const splitDns = (lines: string[], extra: Partial<Tailnet> = {}) => {
     const t = newTailnet({ tag: "a", magicDns: false, ...extra });

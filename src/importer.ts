@@ -203,6 +203,7 @@ export function importSingBoxConfig(text: string): ImportResult {
     .map((e) => {
       // The exit node is edited in its own field; the rest of the endpoint stays as JSON.
       const { type: _type, tag, exit_node, ...body } = e;
+      if (isDefaultDomainResolver(body.domain_resolver)) delete body.domain_resolver;
       const server = dnsServers.find((s) => s.type === "tailscale" && s.endpoint === tag);
       const dnsTag = server?.tag;
       const magicDns = !!dnsTag && dnsRules.some((r) => list(r.preferred_by).includes(dnsTag));

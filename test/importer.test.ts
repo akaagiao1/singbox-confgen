@@ -44,6 +44,23 @@ describe("importing an existing sing-box config", () => {
     expect(imported.notes).toEqual([]);
   });
 
+  it("drops a redundant local domain resolver from a tailnet but keeps overrides", () => {
+    const imported = importSingBoxConfig(JSON.stringify({
+      endpoints: [
+        { type: "tailscale", tag: "a", domain_resolver: "local" },
+        { type: "tailscale", tag: "b", domain_resolver: { server: "local" } },
+        { type: "tailscale", tag: "c", domain_resolver: "remote" },
+        { type: "tailscale", tag: "d", domain_resolver: { server: "local", strategy: "prefer_ipv4" } },
+      ],
+    }));
+    expect(imported.tailnets.map((t) => JSON.parse(t.endpoint).domain_resolver)).toEqual([
+      undefined,
+      undefined,
+      "remote",
+      { server: "local", strategy: "prefer_ipv4" },
+    ]);
+  });
+
   it("takes the tailnets with their DNS and routing options", () => {
     expect(tailnets.map((t) => t.tag)).toEqual(["home", "work"]);
     const [home, work] = tailnets;
