@@ -1,6 +1,6 @@
 import type { DnsRule, Profile, ProxyGroup, ProxyNode, RemoteDnsChoice, RemoteDnsProtocol, RemoteDnsProvider, RouteRule, Settings, Tailnet } from "./types";
 import { ENDPOINT_TYPES, NEEDS_SERVER, NODE_TYPES, SECRET_FIELDS } from "./templates";
-import { resolveRuleSet, sagerNetUrl, type ResolvedRuleSet } from "./rule-sets";
+import { metaUrl, resolveRuleSet, type ResolvedRuleSet } from "./rule-sets";
 
 type Json = Record<string, unknown>;
 
@@ -346,9 +346,9 @@ interface BuiltRule {
 
 /** Remote rule-sets the generator adds on its own; a rule naming one of them reuses its tag. */
 const BUILT_IN_SETS: Record<string, string> = {
-  [sagerNetUrl("geoip", "cn")]: CN_IP,
-  [sagerNetUrl("geosite", "geolocation-cn")]: CN_SITE,
-  "https://raw.githubusercontent.com/Dreista/sing-box-rule-set-cn/rule-set/gfwlist.txt.srs": "gfwlist",
+  [metaUrl("geoip", "cn")]: CN_IP,
+  [metaUrl("geosite", "geolocation-cn")]: CN_SITE,
+  [metaUrl("geosite", "gfw")]: "gfwlist",
 };
 const GENERATOR_SET_TAGS = [...Object.values(BUILT_IN_SETS), "telegram-ip", ...CUSTOM_PROXY, CUSTOM_DIRECT, CUSTOM_DIRECT_IPS, RULE_DOMAINS, RULE_IPS, DNS_RULE_DOMAINS];
 
@@ -1145,10 +1145,10 @@ export function validate(profile: Profile): Issue[] {
     const { domains, cidrs, invalid } = parseRuleList(r.lines.join("\n"));
     const sets = r.ruleSets.map((x) => ({ ref: x, resolved: resolveRuleSet(x) }));
     const badSets = sets.flatMap(({ ref, resolved }) => ("problem" in resolved ? [{ entry: ref.source.trim() || "(空)", reason: resolved.problem }] : []));
-    const unknown = sets.flatMap(({ resolved }) => ("sagerNet" in resolved && resolved.sagerNet && !resolved.sagerNet.known ? [resolved.baseTag] : []));
+    const unknown = sets.flatMap(({ resolved }) => ("meta" in resolved && resolved.meta && !resolved.meta.known ? [resolved.baseTag] : []));
     if (invalid.length) err(at, `域名或 IP 格式不正确：${describeInvalid(invalid)}`);
     if (badSets.length) err(at, `规则集写法不正确：${describeInvalid(badSets)}`);
-    if (unknown.length) warn(at, `SagerNet 规则集里没有找到 ${unknown.join("、")}，请核对名称；文件不存在时 sing-box 无法启动`);
+    if (unknown.length) warn(at, `MetaCubeX 规则集里没有找到 ${unknown.join("、")}，请核对名称；文件不存在时 sing-box 无法启动`);
     if (!invalid.length && !matchCount(domains) && !cidrs.length && sets.length === badSets.length) {
       warn(at, "还没有填写域名、IP 或规则集，暂不写入配置");
     }

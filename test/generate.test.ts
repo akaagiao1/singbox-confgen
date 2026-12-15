@@ -863,25 +863,34 @@ describe("rule-sets in rules", () => {
   };
   const remote = (cfg: any, tag: string) => cfg.route.rule_set.find((r: any) => r.tag === tag);
 
-  it("turns SagerNet names into remote rule-sets, routed after the rule's own entries", () => {
+  it("turns MetaCubeX names into remote rule-sets, routed after the rule's own entries", () => {
     const cfg = gen(setup([ref("geosite-openai"), ref("geoip-us")], ["claude.ai"]));
     expect(remote(cfg, "geosite-openai")).toEqual({
       type: "remote",
       tag: "geosite-openai",
       format: "binary",
-      url: "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-openai.srs",
+      url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/openai.srs",
       update_interval: "1d",
     });
-    expect(remote(cfg, "geoip-us").url).toBe("https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-us.srs");
+    expect(remote(cfg, "geoip-us").url).toBe("https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/us.srs");
     const rules = cfg.route.rules;
     const own = rules.findIndex((r: any) => r.domain_suffix?.[0] === "claude.ai");
     expect(rules[own + 1]).toEqual({ rule_set: ["geosite-openai", "geoip-us"], action: "route", outbound: "reality-1" });
   });
 
   it("takes the other ways of writing a name, and github.com links", () => {
-    for (const source of ["geosite:openai", "geosite-openai.srs", "Geosite-OpenAI", "https://github.com/SagerNet/sing-geosite/blob/rule-set/geosite-openai.srs"]) {
+    for (const source of [
+      "geosite:openai",
+      "geosite-openai.srs",
+      "Geosite-OpenAI",
+      "https://github.com/MetaCubeX/meta-rules-dat/blob/sing/geo/geosite/openai.srs",
+      "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/openai.srs",
+      // Legacy SagerNet links still resolve, and generate the MetaCubeX URL.
+      "https://github.com/SagerNet/sing-geosite/blob/rule-set/geosite-openai.srs",
+      "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-openai.srs",
+    ]) {
       const cfg = gen(setup([ref(source)]));
-      expect(remote(cfg, "geosite-openai")?.url, source).toBe("https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-openai.srs");
+      expect(remote(cfg, "geosite-openai")?.url, source).toBe("https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/openai.srs");
     }
     const cfg = gen(setup([ref("https://github.com/someone/rules/blob/main/ai.srs")]));
     expect(remote(cfg, "ai").url).toBe("https://raw.githubusercontent.com/someone/rules/main/ai.srs");
@@ -928,7 +937,7 @@ describe("rule-sets in rules", () => {
     expect(routeWalk(gen(p), { mode: "Non-CN", ip: "240e:1::1", cn: true, publicV6Iface: false })).toBe("route:reality-1");
   });
 
-  it("reports names it cannot read and names SagerNet does not have", () => {
+  it("reports names it cannot read and names MetaCubeX does not have", () => {
     const p = setup([ref("openai"), ref("geosite-no-such-list"), ref("ftp://x.example/a.srs")]);
     const msgs = validate(p).filter((i) => i.id === p.settings.rules[0].id).map((i) => i.message);
     expect(msgs).toContain("规则 1：规则集写法不正确：openai（写成 geosite-openai）、ftp://x.example/a.srs（只支持 http 和 https 链接）");
@@ -940,7 +949,11 @@ describe("rule-sets in rules", () => {
 
   it("handles malformed percent-encoding, GitHub query strings, and prefixed region searches", () => {
     expect(resolveRuleSet({ source: "https://x.example/100%bad.srs", content: "domain" })).toEqual({ problem: "链接编码格式不正确" });
+    expect(canonicalSource("https://github.com/MetaCubeX/meta-rules-dat/blob/sing/geo/geosite/openai.srs?raw=1")).toBe("geosite-openai");
+    expect(canonicalSource("https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/us.srs")).toBe("geoip-us");
     expect(canonicalSource("https://github.com/SagerNet/sing-geosite/blob/rule-set/geosite-openai.srs?raw=1")).toBe("geosite-openai");
+    expect(canonicalSource("https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-us.srs")).toBe("geoip-us");
+    expect(canonicalSource("https://raw.githubusercontent.com/Dreista/sing-box-rule-set-cn/rule-set/gfwlist.txt.srs")).toBe("geosite-gfw");
     expect(canonicalSource("https://github.com/someone/rules/blob/main/ai.srs?raw=1#L1")).toBe("https://raw.githubusercontent.com/someone/rules/main/ai.srs");
     expect(searchRuleSets("geoip-美国").map((x) => x.source)).toContain("geoip-us");
   });

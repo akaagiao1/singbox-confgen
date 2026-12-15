@@ -38,9 +38,9 @@ export interface Tailnet {
 export type RuleSetContent = "domain" | "ip";
 
 export interface RuleSetRef {
-  /** A SagerNet rule-set file name (`geosite-openai`, `geoip-us`) or the URL of any rule-set. */
+  /** A MetaCubeX rule-set name (`geosite-openai`, `geoip-us`) or the URL of any rule-set. */
   source: string;
-  /** What a URL's rule-set holds; a SagerNet name implies it (geosite: domains, geoip: IPs). */
+  /** What a URL's rule-set holds; a MetaCubeX name implies it (geosite: domains, geoip: IPs). */
   content: RuleSetContent;
 }
 

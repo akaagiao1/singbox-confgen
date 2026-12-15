@@ -1127,7 +1127,7 @@ function OutLink(props: { href: string; children: ReactNode }) {
 }
 
 /**
- * A rule's remote rule-sets: the chosen ones as rows, and a search box over the bundled SagerNet
+ * A rule's remote rule-sets: the chosen ones as rows, and a search box over the bundled MetaCubeX
  * names that also takes a pasted URL. Popular sets are a click away while the box is empty.
  */
 function RuleSetEditor(props: { id?: string; refs: RuleSetRef[]; onChange: (refs: RuleSetRef[]) => void }) {
@@ -1152,7 +1152,7 @@ function RuleSetEditor(props: { id?: string; refs: RuleSetRef[]; onChange: (refs
   const add = (source: string) => {
     const canonical = canonicalSource(source);
     if (!added.has(canonical)) {
-      // A URL's content is guessed from its file name; SagerNet names imply theirs.
+      // A URL's content is guessed from its file name; MetaCubeX names imply theirs.
       const content: RuleSetContent = /geoip|[-_.]ip[-_.]|ipcidr|cidr/i.test(canonical.split("/").pop() ?? "") ? "ip" : "domain";
       props.onChange([...props.refs, { source: canonical, content }]);
     }
@@ -1170,7 +1170,7 @@ function RuleSetEditor(props: { id?: string; refs: RuleSetRef[]; onChange: (refs
           {props.refs.map((ref, i) => {
             const r = resolveRuleSet(ref);
             const problem = "problem" in r ? r.problem : null;
-            const sn = !("problem" in r) ? r.sagerNet : undefined;
+            const meta = !("problem" in r) ? r.meta : undefined;
             const page = !("problem" in r) ? ruleSetSourcePage(r) : undefined;
             return (
               <li key={`${i}-${ref.source}`} className="flex flex-col gap-1 px-2.5 py-1.5">
@@ -1178,9 +1178,9 @@ function RuleSetEditor(props: { id?: string; refs: RuleSetRef[]; onChange: (refs
                   <span className="min-w-0 flex-1 truncate font-mono" title={ref.source}>
                     {ref.source}
                   </span>
-                  {sn ? (
-                    <Badge variant="secondary" title={`来自 ${RULE_SET_REPOS[sn.kind].repo}`}>
-                      {sn.kind === "geosite" ? "域名" : "IP"}
+                  {meta ? (
+                    <Badge variant="secondary" title={`来自 ${RULE_SET_REPOS[meta.kind].repo}`}>
+                      {meta.kind === "geosite" ? "域名" : "IP"}
                     </Badge>
                   ) : (
                     !problem && (
@@ -1210,7 +1210,7 @@ function RuleSetEditor(props: { id?: string; refs: RuleSetRef[]; onChange: (refs
                         >
                           <ExternalLink />
                         </TooltipTrigger>
-                        <TooltipContent>{sn?.kind === "geosite" ? "查看包含的域名" : "在 GitHub 上查看"}</TooltipContent>
+                        <TooltipContent>{meta?.kind === "geosite" ? "查看包含的域名" : "在 GitHub 上查看"}</TooltipContent>
                       </Tooltip>
                     )}
                     <IconAction label={`移除 ${ref.source}`} danger onClick={() => remove(i)}>
@@ -1219,10 +1219,10 @@ function RuleSetEditor(props: { id?: string; refs: RuleSetRef[]; onChange: (refs
                   </span>
                 </div>
                 {problem && <p className="text-destructive">{problem}</p>}
-                {sn && !sn.known && (
+                {meta && !meta.known && (
                   <p className="text-amber-800 dark:text-amber-300">内置列表（{RULE_SET_NAMES_DATE}）里没有这个名称，请到 GitHub 核对文件是否存在</p>
                 )}
-                {!sn && !problem && ref.content === "ip" && (
+                {!meta && !problem && ref.content === "ip" && (
                   <p className="text-muted-foreground">含 IP 的规则集只用于分流，不能放进 DNS 规则：其中若有域名，按模式选 DNS，不像「只有域名」那样固定用远程 DNS 解析</p>
                 )}
               </li>
@@ -1315,9 +1315,9 @@ function RuleSetEditor(props: { id?: string; refs: RuleSetRef[]; onChange: (refs
         </div>
       )}
       <p className="text-xs/relaxed text-muted-foreground">
-        填 SagerNet 规则集的文件名（去掉 <span className="font-mono">.srs</span>）：<span className="font-mono">geosite-</span>名称是一组网站的域名，
-        <span className="font-mono">geoip-</span>国家代码是该国家或地区的 IP。可以在 <OutLink href={RULE_SET_REPOS.geosite.browse}>sing-geosite</OutLink> 和{" "}
-        <OutLink href={RULE_SET_REPOS.geoip.browse}>sing-geoip</OutLink> 查阅全部文件，从 GitHub 复制的文件页面链接也能直接粘贴。其他来源的规则集粘贴链接（
+        填 MetaCubeX 规则集的名称：<span className="font-mono">geosite-</span>名称是一组网站的域名，
+        <span className="font-mono">geoip-</span>国家代码是该国家或地区的 IP。可以在 <OutLink href={RULE_SET_REPOS.geosite.browse}>meta-rules-dat geosite</OutLink> 和{" "}
+        <OutLink href={RULE_SET_REPOS.geoip.browse}>geoip</OutLink> 查阅全部文件，从 GitHub 复制的文件页面链接也能直接粘贴。其他来源的规则集粘贴链接（
         <span className="font-mono">.srs</span> 或 <span className="font-mono">.json</span>），并选择它包含的内容。规则集经 <ProxyTerm /> 下载，每天更新。
       </p>
     </div>

@@ -89,15 +89,15 @@ description: Modify a sing-box config.json made by singbox-confgen (the "sing-bo
 
 | 标签 | 来源 | 用途 |
 |---|---|---|
-| `geoip-cn`、`geosite-geolocation-cn` | SagerNet 官方 | Non-CN 判断，IPv6 拒绝规则 |
-| `gfwlist` | Dreista/sing-box-rule-set-cn | GFWList 模式 |
+| `geoip-cn`、`geosite-geolocation-cn` | MetaCubeX/meta-rules-dat（`sing` 分支 `geo/geoip/cn.srs`、`geo/geosite/geolocation-cn.srs`） | Non-CN 判断，IPv6 拒绝规则 |
+| `gfwlist` | MetaCubeX/meta-rules-dat（`geo/geosite/gfw.srs`） | GFWList 模式 |
 | `telegram-ip` | 内联 | GFWList 模式下按 IP 走代理 |
 | `gfwlist-custom-domains`、`gfwlist-custom-ips` | 内联 | 自定义代理（也并入 GFWList 判断） |
 | `custom-direct-domains`、`custom-direct-ips` | 内联 | 自定义直连 |
 | `custom-rule-domains` | 内联 | 只给 DNS 用：规则里的域名；按规则顺序匹配到 direct 时本地解析，其余按走代理解析 |
 | `custom-rule-ips` | 内联 | 只给 IPv6 拒绝规则用：规则里的 IP；代理放行，direct 仍需本机有公网 IPv6 |
 | `custom-dns-domains` | 内联 | 只给 DNS 用：DNS 分流里的所有域名，套用 IPv6 策略 |
-| 规则引用的在线规则集（如 `geosite-openai`、`geoip-us`） | SagerNet 官方或任意链接 | 规则：单独一条 `rule_set → 出口`；只含域名的也进 DNS 的走代理判断，含 IP 的放行 IPv6 拒绝规则 |
+| 规则引用的在线规则集（如 `geosite-openai`、`geoip-us`） | MetaCubeX/meta-rules-dat 或任意链接 | 规则：单独一条 `rule_set → 出口`；只含域名的也进 DNS 的走代理判断，含 IP 的放行 IPv6 拒绝规则 |
 
 内联规则集为空时写成永不匹配的 `{"domain_regex": ["a^"]}`。
 

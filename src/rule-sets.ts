@@ -1,4 +1,4 @@
-// Remote rule-sets a rule refers to: a SagerNet file name (`geosite-openai`, `geoip-us`), which
+// Remote rule-sets a rule refers to: a MetaCubeX meta-rules-dat name (`geosite-openai`, `geoip-us`), which
 // becomes its raw.githubusercontent.com URL, or the URL of any rule-set.
 
 import { GEOIP_NAMES, GEOSITE_NAMES } from "./rule-set-names";
@@ -7,14 +7,14 @@ import type { RuleSetContent, RuleSetRef } from "./types";
 export type RuleSetKind = "geosite" | "geoip";
 
 export const RULE_SET_REPOS: Record<RuleSetKind, { repo: string; browse: string; content: RuleSetContent }> = {
-  geosite: { repo: "SagerNet/sing-geosite", browse: "https://github.com/SagerNet/sing-geosite/tree/rule-set", content: "domain" },
-  geoip: { repo: "SagerNet/sing-geoip", browse: "https://github.com/SagerNet/sing-geoip/tree/rule-set", content: "ip" },
+  geosite: { repo: "MetaCubeX/meta-rules-dat", browse: "https://github.com/MetaCubeX/meta-rules-dat/tree/sing/geo/geosite", content: "domain" },
+  geoip: { repo: "MetaCubeX/meta-rules-dat", browse: "https://github.com/MetaCubeX/meta-rules-dat/tree/sing/geo/geoip", content: "ip" },
 };
 
 const KNOWN: Record<RuleSetKind, Set<string>> = { geosite: new Set(GEOSITE_NAMES), geoip: new Set(GEOIP_NAMES) };
 
-export const sagerNetUrl = (kind: RuleSetKind, name: string) =>
-  `https://raw.githubusercontent.com/${RULE_SET_REPOS[kind].repo}/rule-set/${kind}-${name}.srs`;
+export const metaUrl = (kind: RuleSetKind, name: string) =>
+  `https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/${kind}/${name}.srs`;
 
 /** A reference as it goes into the config. */
 export interface ResolvedRuleSet {
@@ -22,24 +22,31 @@ export interface ResolvedRuleSet {
   /** `binary` for .srs (and anything not .json), `source` for .json. */
   format: "binary" | "source";
   content: RuleSetContent;
-  /** The SagerNet set it names, if any. */
-  sagerNet?: { kind: RuleSetKind; name: string; known: boolean };
+  /** The MetaCubeX set it names, if any. */
+  meta?: { kind: RuleSetKind; name: string; known: boolean };
   /** Tag it would like: the file name without extension. */
   baseTag: string;
 }
 
 const NAME_RE = /^(geosite|geoip)-([a-z0-9][a-z0-9!@._-]*)$/;
-const SAGERNET_URL_RE = /^https:\/\/raw\.githubusercontent\.com\/SagerNet\/sing-(geosite|geoip)\/(?:refs\/heads\/)?rule-set\/((?:geosite|geoip)-[^/?#]+)\.srs$/i;
+const META_URL_RE = /^https:\/\/raw\.githubusercontent\.com\/MetaCubeX\/meta-rules-dat\/(?:refs\/heads\/)?sing\/geo\/(geosite|geoip)\/([^/?#]+)\.srs$/i;
+/** The pre-MetaCubeX source, still accepted so old configs and pasted links keep working. */
+const LEGACY_SAGERNET_URL_RE = /^https:\/\/raw\.githubusercontent\.com\/SagerNet\/sing-(geosite|geoip)\/(?:refs\/heads\/)?rule-set\/((?:geosite|geoip)-[^/?#]+)\.srs$/i;
+/** The pre-MetaCubeX gfwlist source; MetaCubeX publishes the same list as geosite `gfw`. */
+const LEGACY_GFWLIST_URL_RE = /^https:\/\/raw\.githubusercontent\.com\/Dreista\/sing-box-rule-set-cn\/(?:refs\/heads\/)?rule-set\/gfwlist\.txt\.srs$/i;
 /** github.com page of a file, as copied from the browser: blob → raw (dropping query/hash). */
 const GITHUB_BLOB_RE = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^?#]+)(?:[?#].*)?$/i;
 
-/** The text as typed, made canonical: `geosite:openai`, `geosite-openai.srs`, SagerNet links → `geosite-openai`; github.com pages → raw links. */
+/** The text as typed, made canonical: `geosite:openai`, `geosite-openai.srs`, MetaCubeX and legacy SagerNet links → `geosite-openai`; github.com pages → raw links. */
 export function canonicalSource(text: string): string {
   let s = text.trim();
   const blob = GITHUB_BLOB_RE.exec(s);
   if (blob) s = `https://raw.githubusercontent.com/${blob[1]}/${blob[2]}/${blob[3]}`;
-  const sn = SAGERNET_URL_RE.exec(s);
-  if (sn && sn[2].toLowerCase().startsWith(`${sn[1].toLowerCase()}-`)) return sn[2].toLowerCase();
+  const meta = META_URL_RE.exec(s);
+  if (meta) return `${meta[1].toLowerCase()}-${meta[2].toLowerCase()}`;
+  const legacy = LEGACY_SAGERNET_URL_RE.exec(s);
+  if (legacy && legacy[2].toLowerCase().startsWith(`${legacy[1].toLowerCase()}-`)) return legacy[2].toLowerCase();
+  if (LEGACY_GFWLIST_URL_RE.test(s)) return "geosite-gfw";
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
   return s
     .toLowerCase()
@@ -56,10 +63,10 @@ export function resolveRuleSet(ref: RuleSetRef): ResolvedRuleSet | { problem: st
     const kind = m[1] as RuleSetKind;
     const name = m[2];
     return {
-      url: sagerNetUrl(kind, name),
+      url: metaUrl(kind, name),
       format: "binary",
       content: RULE_SET_REPOS[kind].content,
-      sagerNet: { kind, name, known: KNOWN[kind].has(name) },
+      meta: { kind, name, known: KNOWN[kind].has(name) },
       baseTag: `${kind}-${name}`,
     };
   }
@@ -171,9 +178,9 @@ export const POPULAR_RULE_SETS = [
   "geoip-jp",
 ];
 
-/** Where to read what a SagerNet set contains: geosite comes from v2fly/domain-list-community. */
+/** Where to read what a MetaCubeX set contains: geosite comes from v2fly/domain-list-community. */
 export function ruleSetSourcePage(r: ResolvedRuleSet): string | undefined {
-  if (!r.sagerNet) return;
-  if (r.sagerNet.kind === "geoip") return RULE_SET_REPOS.geoip.browse;
-  return `https://github.com/v2fly/domain-list-community/blob/master/data/${r.sagerNet.name.split("@")[0]}`;
+  if (!r.meta) return;
+  if (r.meta.kind === "geoip") return RULE_SET_REPOS.geoip.browse;
+  return `https://github.com/v2fly/domain-list-community/blob/master/data/${r.meta.name.split("@")[0]}`;
 }
