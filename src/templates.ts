@@ -13,7 +13,7 @@ export interface NodeTemplate {
 }
 
 /** Types that are configured under `endpoints` rather than `outbounds`. */
-export const ENDPOINT_TYPES = ["wireguard", "openconnect", "openvpn-client", "masque-client"];
+export const ENDPOINT_TYPES = ["wireguard", "openconnect", "openvpn-client", "masque-client", "ikev2-client"];
 
 /** Every type accepted as a node. */
 export const NODE_TYPES = [
@@ -40,7 +40,7 @@ export const NODE_TYPES = [
 export const NEEDS_SERVER = NODE_TYPES.filter((t) => !["tor", "tailcat", "wireguard", "openvpn-client"].includes(t));
 
 /** Fields (at any depth) that must not be left empty, e.g. `tls.reality.public_key`. */
-export const SECRET_FIELDS = ["password", "uuid", "psk", "private_key", "public_key", "server_public_key", "server_disco_key", "auth_str"];
+export const SECRET_FIELDS = ["password", "uuid", "psk", "pre_shared_key", "private_key", "public_key", "server_public_key", "server_disco_key", "auth_str"];
 
 export const TEMPLATES: NodeTemplate[] = [
   {
@@ -408,12 +408,46 @@ export const TEMPLATES: NodeTemplate[] = [
   // 需要认证时（可选）：
   // "username": "",
   // "password": "",
+  // 静态隧道地址（可选）：填了就用固定地址，不再向服务器申请，例如 WARP 等服务器分配的地址
+  // "address": ["172.16.0.2/32"],
+  // 兼容选项（可选，beta.1 新增）：protocol 是 Extended CONNECT 的 :protocol 令牌，默认 "connect-ip"；
+  // http2_connect_mode "plain" 发普通 CONNECT（不带 :protocol/:path），capsule_include_context_id
+  // 关掉后 DATAGRAM 里不带 Context ID——服务器要求哪种就填哪种，一般不用改
+  // "protocol": "connect-ip",
+  // "http2_connect_mode": "extended",
+  // "capsule_include_context_id": true,
   // 按需连接（sing-box 1.15+ 可选）：
   // "on_demand": false,
   "tls": {
     "enabled": true,
     "server_name": "server.example.com"
   }
+}`,
+  },
+  {
+    id: "ikev2-client",
+    label: "IKEv2（端点，1.15+）",
+    tagPrefix: "ikev2",
+    minVersion: "1.15",
+    body: `{
+  // 端点（需要 sing-box 1.15+）：IKEv2/IPsec，生成器会把它放进 endpoints
+  "type": "ikev2-client",
+  "server": "vpn.example.com",
+  // 默认 udp：先用 500 端口，再切到 NAT 穿透的 4500；也可填 "udp_encapsulation" 或 "tcp"
+  // "transport": "udp",
+  // 认证四选一（只能填一种）。默认是 EAP-MSCHAPv2 用户名密码：
+  "username": "",
+  "password": ""
+  // 预共享密钥：删掉上面的 username/password，改填
+  // "pre_shared_key": "",
+  // 证书认证：删掉 username/password，改填客户端证书与私钥（路径或 PEM 行数组）
+  // "client_certificate_path": "client.crt",
+  // "client_key_path": "client.key",
+  // 服务器身份与 CA（可选）：remote_id 不填则按 server 域名校验服务器证书
+  // "remote_id": "vpn.example.com",
+  // "certificate_path": "ca.crt",
+  // 按需连接（可选）：
+  // "on_demand": false
 }`,
   },
 ];

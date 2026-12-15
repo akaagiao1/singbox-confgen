@@ -113,7 +113,7 @@ npx skills add akaagiao1/singbox-confgen --skill sing-box-best-practice -g -a cl
 
 | 卡片 | 内容 |
 |---|---|
-| 节点 | 用 JSON 编写（可写注释），从协议模板开始：Hysteria2、VLESS（Vision / Reality）、VMess、Trojan、Shadowsocks、ShadowTLS、TUIC、AnyTLS、Hysteria、NaiveProxy、Snell、SOCKS、HTTP（1.15+ 支持 HTTP/2、HTTP/3 与 UDP）、SSH、Tor、Tailcat（1.15+），以及 WireGuard、OpenConnect、OpenVPN、MASQUE（1.15+）端点 |
+| 节点 | 用 JSON 编写（可写注释），从协议模板开始：Hysteria2、VLESS（Vision / Reality）、VMess、Trojan、Shadowsocks、ShadowTLS、TUIC、AnyTLS、Hysteria、NaiveProxy、Snell、SOCKS、HTTP（1.15+ 支持 HTTP/2、HTTP/3 与 UDP）、SSH、Tor、Tailcat（1.15+），以及 WireGuard、OpenConnect、OpenVPN、MASQUE（1.15+）、IKEv2（1.15+）端点 |
 | 代理组 | 按地区、用途给节点分组：手动选择或自动测速，可嵌套；成员可按名称筛选后一次选中；`proxy` 的默认选择；节点多时可不在 `proxy` 里逐个列出 |
 | 分流 | 默认模式；直连域名；代理域名和 IP（适合被墙但不在 gfwlist 里的网站）；规则（域名、IP 或规则集走 `proxy`、`auto`、`direct`，或指定节点、代理组）；DNS 分流（指定域名用本地 DNS、代理 DNS、某个 tailnet 的 DNS 或自定义的 DNS 服务器解析，例如公司域名问 tailnet 的全局 DNS，或经 WireGuard、OpenConnect 问内网 DNS） |
 | Tailscale | 任意多个 tailnet：端点用 JSON 编写（可写注释）；MagicDNS（含后台配置的 split DNS）、tailnet 默认 DNS、额外路由、作为代理出口 |
@@ -129,7 +129,7 @@ npm run build    # 输出到 dist/
 
 # 用真实的 sing-box 检查每个节点模板和功能组合生成的配置
 # （下载脚本会用 GitHub 发布页公布的 SHA-256 校验二进制）
-SING_BOX=$(python3 scripts/fetch-sing-box.py 1.14.3 /tmp/sing-box) npm run check:singbox
+SING_BOX=$(python3 scripts/fetch-sing-box.py 1.14.9 /tmp/sing-box) npm run check:singbox
 ```
 
 推送到 GitHub 后，CI（`.github/workflows/ci.yml`）会跑测试和构建，并在 Linux、macOS、Windows 上分别执行上面的检查。
@@ -190,7 +190,7 @@ git push --follow-tags
   - DNS 部分用 `test/dnswalk.ts` 按“模式 × 查询类型 × 域名类别”推演会问哪个服务器、最终怎么回答。
 - `test/normalize.ts`：抹平 SFM 重新保存配置时的写法差异（单元素数组、默认值、时长格式）。
 - `test/samples.ts`：覆盖全部节点模板和功能、平台组合的示例配置，供 schema 测试和 `sing-box check` 共用。
-- `test/schema.test.ts`：用 sing-box 1.14.3 与 1.15.0-alpha.17 官方 JSON schema（`test/fixtures/sing-box-*.schema.json`）校验所有示例配置。
+- `test/schema.test.ts`：用 sing-box 1.14.9 与 1.15.0-beta.1 官方 JSON schema（`test/fixtures/sing-box-*.schema.json`）校验所有示例配置。
 - `test/storage.test.ts`：多套配置的存储和旧数据迁移。
 - `test/subscription.test.ts`：各协议分享链接、SIP008 和 base64 订阅的导入，以及生成的配置符合 schema。
 - `test/surge.test.ts`：覆盖 Surge 代理协议（含无名称单行、WireGuard / Tailscale 独立块、与分享链接混贴、追加到现有配置与冲突改名）。

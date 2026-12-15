@@ -109,7 +109,8 @@ export function sampleProfiles(): SampleProfile[] {
     samples.push({ name: `tpl-${t.id}`, profile: p, ...(t.minVersion ? { minVersion: t.minVersion } : {}) });
   }
   {
-    // 1.15-specific features: MASQUE client, Tailcat, HTTP/3 proxy, on_demand endpoints, certificate_sha256.
+    // 1.15-specific features: MASQUE client (incl. beta.1 address/protocol options), IKEv2 client,
+    // Tailcat, HTTP/3 proxy, on_demand endpoints, certificate_sha256.
     const p = fullProfile();
     const firstEndpoint = p.nodes.findIndex((n) => n.tag.startsWith("wg-"));
     p.nodes.splice(
@@ -131,7 +132,19 @@ export function sampleProfiles(): SampleProfile[] {
         }),
       }),
     );
-    p.nodes.push(newNode({ tag: "masque-1", body: filledBody("masque-client", { on_demand: true }) }));
+    p.nodes.push(
+      newNode({
+        tag: "masque-1",
+        body: filledBody("masque-client", {
+          on_demand: true,
+          address: ["172.16.0.2/32"],
+          protocol: "connect-ip",
+          http2_connect_mode: "plain",
+          capsule_include_context_id: false,
+        }),
+      }),
+      newNode({ tag: "ikev2-1", body: filledBody("ikev2-client", { on_demand: true }) }),
+    );
     p.settings.tailnets[0].endpoint = '{"state_directory":"ts-home","hostname":"a","accept_routes":true,"on_demand":true}';
     samples.push({ name: "full-1.15", profile: p, minVersion: "1.15" });
   }

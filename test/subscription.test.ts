@@ -6,7 +6,7 @@ import { fitImport, importConfig } from "../src/importer";
 import { curlCommand, decodeBase64 } from "../src/subscription";
 import { sampleProfiles } from "./samples";
 
-const schema = JSON.parse(readFileSync(new URL("./fixtures/sing-box-1.14.3.schema.json", import.meta.url), "utf8"));
+const schema = JSON.parse(readFileSync(new URL("./fixtures/sing-box-1.14.9.schema.json", import.meta.url), "utf8"));
 const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schema);
 const base = sampleProfiles().find((s) => s.name === "full-apple")!.profile;
 

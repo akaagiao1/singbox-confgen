@@ -1,6 +1,6 @@
 # 设计说明
 
-本文记录生成器背后的设计决定和理由，以及实测得出的结论。目标版本：sing-box 1.14 及以上（兼容 1.15；用到了 `evaluate`、`respond`、`race`、`speculative`、`neighbor_domain`、`http_clients`、`preferred_by` 等 1.13/1.14 才有的功能，未设置 1.15 废弃的 TUN `stack`，并支持 1.15 新增的 `masque-client` 与 `tailcat` 模板）。
+本文记录生成器背后的设计决定和理由，以及实测得出的结论。目标版本：sing-box 1.14 及以上（兼容 1.15；用到了 `evaluate`、`respond`、`race`、`speculative`、`neighbor_domain`、`http_clients`、`preferred_by` 等 1.13/1.14 才有的功能，未设置 1.15 废弃的 TUN `stack`，并支持 1.15 新增的 `masque-client`、`ikev2-client` 与 `tailcat` 模板）。
 
 蓝本是作者在 SFM 中实际使用的配置（`test/fixtures/tiger-baseline.json`，已去除真实域名和密钥）。生成器先做到百分之百还原蓝本，再在此基础上重新设计 DNS 部分。
 
@@ -119,7 +119,7 @@ DNS 分流里选择 tailnet 的 DNS 的规则：域名匹配 → `<标签>-dns`�
   - [Surge 代理协议](https://manual.nssurge.com/policy/proxy.html)：只解析节点协议格式本身（不导入整份 `.conf` 配置文件和 `[Proxy Group]`）。支持带名称或省略名称的单行协议、可选 `[Proxy]` 段头、WireGuard / Tailscale 协议块，以及与分享链接混贴或 Base64。保留引号内的逗号、转义字符和 WireGuard peer 记录；复用 `src/clash.ts` 的节点转换逻辑。`underlying-proxy` 可指向同批次或当前配置已有节点，缺少上游或有循环时跳过受影响的链；Shadow TLS 拆成独立出站，由外层连接负责拨号。
   - Clash 和 Surge 的节点名大多含中文、emoji 和空格，所以标签和组名只要求非空、首尾无空白、不含控制字符（sing-box 本身接受任意字符串）。
 - 支持全平台（Apple、Android、Linux、Windows）。
-- 节点用 JSON 编辑（可写注释），从协议模板开始，覆盖 1.14 / 1.15 可作为代理节点的全部 20 种协议：16 种出站（含 1.15 新增的 Tailcat），加上 WireGuard、OpenConnect、OpenVPN、MASQUE（1.15 新增）四种端点（WireGuard 出站在 1.14 中只剩空壳，必须用端点）。
+- 节点用 JSON 编辑（可写注释），从协议模板开始，覆盖 1.14 / 1.15 可作为代理节点的全部 21 种协议：16 种出站（含 1.15 新增的 Tailcat），加上 WireGuard、OpenConnect、OpenVPN、MASQUE、IKEv2（后两者 1.15 新增）五种端点（WireGuard 出站在 1.14 中只剩空壳，必须用端点）。
   - 生成器只负责：填写 `tag`；`type` 为端点类型的放进 `endpoints`，其余放进 `outbounds`；节点不重复写默认的 `domain_resolver: "local"`，由 `route.default_domain_resolver` 统一提供（节点服务器是直连访问的）；只有覆盖默认解析器或带 `strategy` 等选项时才保留在节点上；勾选“加入默认代理组”的节点进入 `proxy` 和 `auto`（这两个是本工具自带的默认代理组；用户代理组的成员另在代理组页设置，与这个开关无关）。
   - 校验：JSON 语法、`type` 是否支持、是否缺 `server`、密钥类字段是否为空、`server` 是否还是模板示例地址、`detour` 指向的节点是否存在。
   - 旧版用表单保存的 Hysteria2/VLESS 服务器，加载时自动转换为等价的 JSON 节点（测试验证转换后与蓝本逐字段一致）。
@@ -166,7 +166,7 @@ DNS 分流里选择 tailnet 的 DNS 的规则：域名匹配 → `<标签>-dns`�
 
 - `test/generate.test.ts`：非 DNS 部分与蓝本逐字段比对（允许的差异逐项列出）；DNS 部分用 `test/dnswalk.ts` 按“模式 × 查询类型 × 域名类别”推演会问哪个服务器、最终怎么回答。
 - `test/normalize.ts`：抹平 SFM 重新保存配置时的写法差异（单元素数组写成字符串、省略默认值、时长写成 `24h0m0s` 等）。
-- `test/schema.test.ts`：用 1.14.3 和 1.15.0-alpha.17 官方 JSON schema 校验示例配置（1.14 配置同时满足两个版本，1.15 专属模板和特性按 1.15 schema 校验；schema 由 `sing-box schema` 生成，与源码中的 `docs/schema.json` 一致；大部分定义不允许未知字段，能抓到字段名拼错）。
+- `test/schema.test.ts`：用 1.14.9 和 1.15.0-beta.1 官方 JSON schema 校验示例配置（1.14 配置同时满足两个版本，1.15 专属模板和特性按 1.15 schema 校验；schema 由 `sing-box schema` 生成，与源码中的 `docs/schema.json` 一致；大部分定义不允许未知字段，能抓到字段名拼错）。
 - CI（`.github/workflows/ci.yml`）：测试、类型检查、构建；然后在 Linux、macOS、Windows 上用官方二进制（`scripts/fetch-sing-box.py` 按发布页公布的 SHA-256 校验）跑 `sing-box check`。Linux 上会覆盖 `auto_redirect` 配置。Android 没有可用的 CI 环境，未覆盖。首次运行（2026-10-15）三个平台全部通过：Linux 30 份通过（含 `full-linux`，`auto_redirect` 被正常接受）、macOS 和 Windows 各 29 份通过。
 - `scripts/singbox-check.ts`（`npm run check:singbox`）：为每个节点模板、ShadowTLS 串联、各平台的“功能全开”配置、各代理 DNS 组合生成配置，逐个跑 `sing-box check`。模板里的空密码、UUID、密钥会先填上格式合法的示例值，检查的是字段结构。2026-10-15 用官方 1.14.3（darwin-arm64，SHA-256 与发布页一致）实测全部通过；Linux 配置因 `auto_redirect` 需在 Linux 上检查，去掉该项后其余部分通过。
   - 这次检查发现：Shadowsocks 2022 系列的密码必须是对应长度的 base64 密钥，随便填会导致 sing-box 启动失败（`decode key: illegal base64 data`）。已在模板注释中说明，并在页面校验中提前报错。

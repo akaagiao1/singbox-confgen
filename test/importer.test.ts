@@ -8,7 +8,7 @@ import { sampleProfiles } from "./samples";
 
 const baselineText = readFileSync(new URL("./fixtures/tiger-baseline.json", import.meta.url), "utf8");
 const sample = (name: string) => sampleProfiles().find((s) => s.name === name)!.profile;
-const schema = JSON.parse(readFileSync(new URL("./fixtures/sing-box-1.14.3.schema.json", import.meta.url), "utf8"));
+const schema = JSON.parse(readFileSync(new URL("./fixtures/sing-box-1.14.9.schema.json", import.meta.url), "utf8"));
 const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schema);
 
 describe("importing an existing sing-box config", () => {
