@@ -919,6 +919,18 @@ function tunInbound(s: Settings): Json {
   };
 }
 
+function mixedInbound(s: Settings): Json | null {
+  const m = s.mixedInbound;
+  if (!m.enabled) return null;
+  return {
+    type: "mixed",
+    tag: "mixed-in",
+    listen: "::",
+    listen_port: m.port,
+    ...(m.username && m.password ? { users: [{ username: m.username, password: m.password }] } : {}),
+  };
+}
+
 export function generateConfig(profile: Profile): Json {
   const nodes = profile.nodes.flatMap((node) => {
     const { object, endpoint } = nodeObject(node);
@@ -937,6 +949,7 @@ export function generateConfig(profile: Profile): Json {
     ...validTailnets.map((x) => x.endpoint),
     ...nodes.filter((x) => x.endpoint).map((x) => x.object),
   ];
+  const mixed = mixedInbound(s);
   return {
     $schema: "https://sing-box.sagernet.org/schema.json",
     log: { level: "info", timestamp: true },
@@ -948,7 +961,7 @@ export function generateConfig(profile: Profile): Json {
     },
     http_clients: [{ tag: "rule-set-download", detour: "proxy" }],
     ...(endpoints.length ? { endpoints } : {}),
-    inbounds: [tunInbound(s)],
+    inbounds: [tunInbound(s), ...(mixed ? [mixed] : [])],
     outbounds: outbounds(activeProfile, nodes),
     route: {
       rules: routeRules(s, rules),
@@ -1015,7 +1028,7 @@ function shadowsocks2022KeyError(o: Json): string | undefined {
     }
   }
 }
-export const RESERVED_TAGS = ["proxy", "auto", "direct", "local", "remote", "tun-in"];
+export const RESERVED_TAGS = ["proxy", "auto", "direct", "local", "remote", "tun-in", "mixed-in"];
 
 const DURATION_RE = /^(?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|s|m|h|d))+$/;
 const isPositiveDuration = (v: string) => DURATION_RE.test(v) && /[1-9]/.test(v);
@@ -1226,6 +1239,11 @@ export function validate(profile: Profile): Issue[] {
   const proxy = parseRuleList(s.proxyRules.join("\n"));
   if (proxy.invalid.length) err(ROUTING, `代理域名或 IP 格式不正确：${describeInvalid(proxy.invalid)}`);
   if (s.clashController.trim() && !s.clashSecret) warn(SETTINGS, "Clash API 已开启但没有设置 secret");
+  if (s.mixedInbound.enabled) {
+    const m = s.mixedInbound;
+    if (!Number.isInteger(m.port) || m.port < 1 || m.port > 65535) err(SETTINGS, `mixed 入站端口必须是 1–65535 的整数（当前 ${m.port}）`);
+    if (!!m.username !== !!m.password) err(SETTINGS, "mixed 入站的用户名和密码要么都填、要么都留空（都留空为无认证）");
+  }
   if (s.remoteDns.provider === "custom") {
     const { server, error } = customDnsServer(s.remoteDns.custom);
     if (error) err(SETTINGS, `自定义代理 DNS 服务器：${error}（暂时改用 Google）`);

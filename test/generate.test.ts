@@ -1366,6 +1366,45 @@ describe("validate", () => {
   });
 });
 
+describe("mixed inbound", () => {
+  const withMixed = (mixedInbound: Profile["settings"]["mixedInbound"]) => {
+    const p = blueprintProfile();
+    p.settings.mixedInbound = mixedInbound;
+    return p;
+  };
+
+  it("is off by default: only the TUN inbound", () => {
+    expect(gen().inbounds.map((i: any) => i.tag)).toEqual(["tun-in"]);
+  });
+
+  it("enabled without credentials writes no users", () => {
+    const cfg = gen(withMixed({ enabled: true, port: 7890, username: "", password: "" }));
+    expect(cfg.inbounds[1]).toEqual({ type: "mixed", tag: "mixed-in", listen: "::", listen_port: 7890 });
+  });
+
+  it("enabled with credentials writes users", () => {
+    const cfg = gen(withMixed({ enabled: true, port: 1080, username: "ken", password: "secret" }));
+    expect(cfg.inbounds[1]).toEqual({
+      type: "mixed",
+      tag: "mixed-in",
+      listen: "::",
+      listen_port: 1080,
+      users: [{ username: "ken", password: "secret" }],
+    });
+  });
+
+  it("flags half-filled credentials and bad ports", () => {
+    const half = validate(withMixed({ enabled: true, port: 7890, username: "ken", password: "" }));
+    expect(half.some((i) => i.level === "error" && i.message.includes("用户名和密码"))).toBe(true);
+    for (const port of [0, 65536, 78.5, Number.NaN]) {
+      const issues = validate(withMixed({ enabled: true, port, username: "", password: "" }));
+      expect(issues.some((i) => i.level === "error" && i.message.includes("mixed 入站端口")), String(port)).toBe(true);
+    }
+    // Disabled: stale values do not block the config.
+    expect(validate(withMixed({ enabled: false, port: 0, username: "ken", password: "" })).filter((i) => i.message.includes("mixed"))).toEqual([]);
+  });
+});
+
 describe("JSONC", () => {
   it("blanks comments without moving anything", () => {
     for (const text of ['{"a": 1 // note\n}', '{/* x */"a": "//not a comment"}', '{"a": 1} /* unclosed', "// only\n{}"]) {

@@ -99,6 +99,14 @@ export interface Settings {
   steam: boolean;
   /** Reject QUIC to gateway.icloud.com so iCloud falls back to TCP through the rules. */
   blockIcloudQuic: boolean;
+  /** Optional mixed (SOCKS + HTTP) inbound beside TUN, e.g. for LAN devices or a transparent-proxy setup. */
+  mixedInbound: {
+    enabled: boolean;
+    port: number;
+    /** Both empty means no authentication; filling only one is an error. */
+    username: string;
+    password: string;
+  };
 }
 
 export interface ProxyGroup {

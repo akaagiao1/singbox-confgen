@@ -52,6 +52,7 @@ function normalizeSettings(raw: Record<string, unknown>): Profile["settings"] {
     ...base,
     ...raw,
     remoteDns: { ...base.remoteDns, ...((raw.remoteDns as object) ?? {}) },
+    mixedInbound: normalizeMixedInbound(raw.mixedInbound, base.mixedInbound),
     directDomains: raw.directDomains !== undefined ? stringArray(raw.directDomains) : base.directDomains,
     proxyRules: raw.proxyRules !== undefined ? stringArray(raw.proxyRules) : base.proxyRules,
     tailnets,
@@ -72,6 +73,16 @@ function ruleSetRefs(raw: unknown): RuleSetRef[] {
     if (typeof source !== "string") return [];
     return [{ source, content: content === "ip" || content === ("both" as string) ? "ip" : "domain" }];
   });
+}
+
+function normalizeMixedInbound(raw: unknown, base: Profile["settings"]["mixedInbound"]): Profile["settings"]["mixedInbound"] {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  return {
+    enabled: typeof r.enabled === "boolean" ? r.enabled : base.enabled,
+    port: typeof r.port === "number" && Number.isFinite(r.port) ? r.port : base.port,
+    username: typeof r.username === "string" ? r.username : base.username,
+    password: typeof r.password === "string" ? r.password : base.password,
+  };
 }
 
 export interface SavedProfile {

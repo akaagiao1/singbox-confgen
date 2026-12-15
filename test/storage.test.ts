@@ -5,6 +5,7 @@ describe("normalizeStore", () => {
   it("defaults rules for profiles saved before them, and fills in missing fields", () => {
     const old = normalizeStore({ version: 2, nodes: [], settings: {} });
     expect(old.profiles[0].profile.settings.rules).toEqual([]);
+    expect(old.profiles[0].profile.settings.mixedInbound).toEqual({ enabled: false, port: 7890, username: "", password: "" });
     const [r] = normalizeStore({ version: 2, nodes: [], settings: { rules: [{ outbound: "n1" }] } }).profiles[0].profile.settings.rules;
     expect(r).toMatchObject({ outbound: "n1", lines: [] });
     expect(r.id).toMatch(/\w+/);

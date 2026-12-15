@@ -1525,6 +1525,57 @@ function SettingsCard(props: { settings: Settings; onChange: (patch: Partial<Set
           )}
         </FormField>
       </Panel>
+      <Panel title="入站" description="TUN 入站（tun-in）始终开启，本机流量经它进入 sing-box。">
+        <ToggleRow
+          checked={s.mixedInbound.enabled}
+          onChange={(enabled) => set({ mixedInbound: { ...s.mixedInbound, enabled } })}
+          title="mixed 入站（SOCKS + HTTP）"
+          description="在 TUN 之外再开一个 mixed 端口，供局域网设备指向本机、或做透明代理时使用；流量同样按分流规则走"
+          wide
+        />
+        {s.mixedInbound.enabled && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label="端口" hint="监听所有地址（::），局域网内可达">
+              {(id) => (
+                <Input
+                  id={id}
+                  className="font-mono"
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={Number.isFinite(s.mixedInbound.port) ? s.mixedInbound.port : ""}
+                  spellCheck={false}
+                  onChange={(e) => set({ mixedInbound: { ...s.mixedInbound, port: e.target.valueAsNumber } })}
+                />
+              )}
+            </FormField>
+            <div className="hidden sm:block" />
+            <FormField label="用户名" hint="与密码都留空为无认证">
+              {(id) => (
+                <Input
+                  id={id}
+                  className="font-mono"
+                  value={s.mixedInbound.username}
+                  placeholder="留空（无认证）"
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => set({ mixedInbound: { ...s.mixedInbound, username: e.target.value } })}
+                />
+              )}
+            </FormField>
+            <FormField label="密码" hint="无认证时局域网内任何设备都能用这个端口，慎用">
+              {(id) => (
+                <Secret
+                  id={id}
+                  value={s.mixedInbound.password}
+                  placeholder="留空（无认证）"
+                  onChange={(password) => set({ mixedInbound: { ...s.mixedInbound, password } })}
+                />
+              )}
+            </FormField>
+          </div>
+        )}
+      </Panel>
       <Panel title="代理 DNS" description="走代理的域名经代理用它解析；直连的域名始终用本地 DNS。">
         <div className="grid gap-4 sm:grid-cols-2">
           <FormField label="服务器">

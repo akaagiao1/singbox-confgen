@@ -37,6 +37,7 @@ description: Modify a sing-box config.json made by singbox-confgen (the "sing-bo
 
 - `outbounds` 第一项是 `selector`，标签 `proxy`；第二项是 `urltest`，标签 `auto`；最后是 `direct`。
 - `dns.servers` 有 `local`（`type: local`）和 `remote`（经 `detour: proxy`），可能还有 `<tailnet>-dns` 和 DNS 分流用的 `dns-rule-<序号>`。
+- `inbounds` 第一项是 `tun-in`（TUN，始终开启）；开启 mixed 入站时还有 `mixed-in`（SOCKS + HTTP，监听 `::`，用户名密码都留空为无认证、不写 `users`）。
 - `route.rule_set` 里有 `geoip-cn`、`geosite-geolocation-cn`、`gfwlist`、`telegram-ip`、`gfwlist-custom-domains`、`gfwlist-custom-ips`、`custom-direct-domains`。
 - 规则里大量使用 `clash_mode`，模式名是 `Direct`、`GFWList`、`Non-CN`、`Global`。
 - `http_clients` 有 `rule-set-download`（`detour: proxy`）。
@@ -53,7 +54,7 @@ description: Modify a sing-box config.json made by singbox-confgen (the "sing-bo
 4. **规则顺序有意义。** DNS 和路由规则都是第一条匹配的生效，顺序见下一节。插入新规则前先找准位置。
 5. **直连优先。** 同一域名或 IP 同时在直连和代理里时，直连生效；DNS 和路由两边都按这个优先级写。
 6. **局域网永远直连。** `ip_is_private`、`.local`/`.lan`/`.home.arpa` 等本地域名在任何模式下直连。
-7. **TUN 保留 IPv6 地址，不写 `stack`。** 不要删掉 `tun-in` 的 IPv6 地址，否则各平台行为会不一致，IPv6 流量可能绕过 sing-box；也不要添加 `stack` 字段（sing-box 1.15 起已废弃，留空即使用原生协议栈）。
+7. **入站：TUN 始终开启，mixed 可选。** `mixed-in` 供局域网设备或透明代理使用，流量同样按分流规则走；无认证时局域网任何设备可用，改端口或加认证回网页设置里改。**TUN 保留 IPv6 地址，不写 `stack`。** 不要删掉 `tun-in` 的 IPv6 地址，否则各平台行为会不一致，IPv6 流量可能绕过 sing-box；也不要添加 `stack` 字段（sing-box 1.15 起已废弃，留空即使用原生协议栈）。
 8. **平台专属与 1.15 选项要小心。** `auto_redirect` 仅 Linux（及 1.15+ 带 root 的 Android）支持，其他平台会报错无法加载；`masque-client`、`ikev2-client`、`tailcat`、端点 `on_demand`、HTTP 出站 `version`、`tls.certificate_sha256` 需要 1.15 及以上，不要误加到 1.14 配置里。
 
 ## 结构速查

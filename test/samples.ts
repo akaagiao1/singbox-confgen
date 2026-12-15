@@ -47,6 +47,7 @@ function fullProfile(): Profile {
   Object.assign(p.settings, {
     steam: true,
     blockIcloudQuic: true,
+    mixedInbound: { enabled: true, port: 7890, username: "user", password: "pass" },
     clientSubnet: "203.0.113.0/24",
     clashSecret: "s",
     directDomains: ["example.cn", "domain:www.example.org", "domain_keyword:intranet", ".example.org", "198.51.100.0/24", "2001:db8:1::/48"],

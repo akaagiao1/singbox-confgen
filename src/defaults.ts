@@ -45,6 +45,7 @@ export const defaultSettings = (): Settings => ({
   listNodesInProxy: true,
   steam: false,
   blockIcloudQuic: false,
+  mixedInbound: { enabled: false, port: 7890, username: "", password: "" },
 });
 
 export const TAILSCALE_ENDPOINT_TEMPLATE = `{
