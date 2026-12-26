@@ -1,0 +1,173 @@
+name: Android
+
+# Full client: confgen web UI + embedded sing-box core (libbox), arm64 test build.
+# The core is pinned; bump CORE_VERSION and re-verify config compatibility
+# (the check:singbox step below is the gate) before shipping a newer core.
+on:
+  push:
+    branches: [android-client]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CORE_VERSION: 1.15.0-beta.6
+
+jobs:
+  build-libbox:
+    name: Build libbox.aar (arm64, sing-box ${{ env.CORE_VERSION }})
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sing-box
+        uses: actions/checkout@v4
+        with:
+          repository: SagerNet/sing-box
+          ref: v1.15.0-beta.6
+          fetch-depth: 1
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: 1.27.5
+          cache: false
+      - name: Cache Go modules
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-linux-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-linux-
+      - name: Setup Android NDK
+        id: setup-ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r28
+      - name: Setup OpenJDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Cache Kotlin
+        id: cache-kotlin
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/kotlinc
+          key: kotlin-compiler-linux-2.4.10
+      - name: Setup Kotlin
+        if: steps.cache-kotlin.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: |-
+          curl -fsSL --retry 3 https://github.com/JetBrains/kotlin/releases/download/v2.4.10/kotlin-compiler-2.4.10.zip -o kotlin.zip
+          echo '473dd66c7a3ef4b182065b3da670466c1bf2773a9dbb0ed8b33a39fe9d4f876d  kotlin.zip' | sha256sum -c -
+          unzip -q kotlin.zip
+          rm kotlin.zip
+      - name: Configure Kotlin
+        working-directory: ${{ runner.temp }}
+        run: |-
+          echo "$PWD/kotlinc/bin" >> "$GITHUB_PATH"
+          echo "KOTLIN_HOME=$PWD/kotlinc" >> "$GITHUB_ENV"
+      - name: Build library
+        run: make lib_android TARGET=android/arm64 VERSION=${{ env.CORE_VERSION }} OUT=$PWD/dist/arm64
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          GOTOOLCHAIN: local
+      - name: Show artifacts
+        run: ls -lh dist/arm64/
+      - name: Upload libbox.aar
+        uses: actions/upload-artifact@v4
+        with:
+          name: libbox
+          path: dist/arm64/libbox.aar
+          compression-level: 0
+          if-no-files-found: error
+
+  build-apk:
+    name: Build APK (arm64 debug)
+    runs-on: ubuntu-latest
+    needs: build-libbox
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Config compatibility check against sing-box ${{ env.CORE_VERSION }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/sing-box-core
+          gh release download "v${CORE_VERSION}" \
+            --repo SagerNet/sing-box \
+            --pattern "sing-box-${CORE_VERSION}-linux-amd64.tar.gz" \
+            --dir /tmp/sing-box-core
+          tar -xzf "/tmp/sing-box-core/sing-box-${CORE_VERSION}-linux-amd64.tar.gz" -C /tmp/sing-box-core
+          SING_BOX="$(find /tmp/sing-box-core -name sing-box -type f | head -n 1)"
+          echo "Using $SING_BOX"
+          "$SING_BOX" version
+          SING_BOX="$SING_BOX" npm run check:singbox
+      - name: Package web UI into assets
+        run: |
+          mkdir -p android/app/src/main/assets/www
+          cp -r dist/. android/app/src/main/assets/www/
+          ls android/app/src/main/assets/www/
+      - name: Download libbox.aar
+        uses: actions/download-artifact@v4
+        with:
+          name: libbox
+          path: android/app/libs
+      - name: Setup OpenJDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.7.0
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;36.0.0"
+      - name: Assemble debug APK
+        run: gradle -p android :app:assembleDebug --stacktrace
+      - name: Rename APK
+        run: |
+          APK="$(find android/app/build/outputs/apk -name '*.apk' | head -n 1)"
+          echo "Built $APK"
+          cp "$APK" singbox-confgen-android-arm64-debug.apk
+          ls -lh singbox-confgen-android-arm64-debug.apk
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: singbox-confgen-android-arm64-debug
+          path: singbox-confgen-android-arm64-debug.apk
+          if-no-files-found: error
+      - name: Publish to prerelease android-test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > /tmp/release-notes.md <<EOF
+          sing-box 配置生成器 Android 测试版（arm64，debug 签名，可直接安装）。
+
+          - 界面：confgen 网页 UI（填节点，DNS / IPv6 / 分流按最佳实践配好）
+          - 内核：sing-box ${CORE_VERSION}（libbox，arm64-v8a）
+          - 源码：https://github.com/${{ github.repository }}/tree/${{ github.ref_name }}
+          - 许可证：GPL-3.0（见仓库 LICENSE；sing-box 内核同为 GPL-3.0-or-later）
+          EOF
+          if gh release view android-test > /dev/null 2>&1; then
+            gh release upload android-test singbox-confgen-android-arm64-debug.apk --clobber
+            gh release edit android-test --notes-file /tmp/release-notes.md --prerelease
+          else
+            gh release create android-test singbox-confgen-android-arm64-debug.apk \
+              --target "$GITHUB_SHA" \
+              --title "Android 测试版（sing-box ${CORE_VERSION}）" \
+              --notes-file /tmp/release-notes.md \
+              --prerelease
+          fi
