@@ -16,7 +16,7 @@ env:
 
 jobs:
   build-libbox:
-    name: Build libbox.aar (arm64, sing-box ${{ env.CORE_VERSION }})
+    name: Build libbox.aar (arm64, sing-box 1.15.0-beta.6)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout sing-box
