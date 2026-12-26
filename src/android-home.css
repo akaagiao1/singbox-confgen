@@ -476,3 +476,11 @@ body.confgen-android [data-slot="sheet-content"] {
   background: rgba(143, 227, 174, 0.28);
 }
 .ahome-nav-item svg, .ahome-nav-item span { position: relative; z-index: 1; }
+
+/* Config header/tabs declutter inside the app. */
+body.confgen-android [data-slot="tabs-trigger"] {
+  border-bottom: none !important;
+  box-shadow: none !important;
+}
+body.confgen-android [data-slot="tabs-trigger"]::after { display: none !important; }
+body.confgen-android .pixel-header a[href*="github"] { display: none; }

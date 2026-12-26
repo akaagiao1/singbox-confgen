@@ -274,7 +274,7 @@ object BoxCore : CommandServerHandler {
                 val b64 = BundledRuleSets.files[tag] ?: continue
                 val file = File(dir, "$tag.srs")
                 val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
-                if (!file.exists() || file.length() != bytes.size.toLong()) {
+                if (!file.exists()) {
                     file.writeBytes(bytes)
                 }
                 set.put("type", "local")
@@ -289,6 +289,41 @@ object BoxCore : CommandServerHandler {
             Log.w(TAG, "localizeRuleSets failed, using config as-is", e)
             configJson
         }
+    }
+
+    private val ruleSetUrls = mapOf(
+        "geoip-cn" to "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/cn.srs",
+        "geosite-geolocation-cn" to "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/geolocation-cn.srs",
+        "gfwlist" to "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/gfw.srs",
+    )
+
+    /**
+     * Once the proxy is up, refresh the bundled rule-sets through it (this
+     * app's own traffic rides the TUN, and github is in the gfw list), so the
+     * local copies stay current. Failures keep the previous copy.
+     */
+    private fun refreshRuleSets(context: Context) {
+        Thread {
+            val dir = File(context.filesDir, "rulesets").apply { mkdirs() }
+            for ((tag, url) in ruleSetUrls) {
+                try {
+                    val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                    conn.connectTimeout = 15000
+                    conn.readTimeout = 30000
+                    val bytes = conn.inputStream.use { it.readBytes() }
+                    if (conn.responseCode == 200 && bytes.size > 1024) {
+                        val tmp = File(dir, "$tag.srs.tmp")
+                        tmp.writeBytes(bytes)
+                        tmp.renameTo(File(dir, "$tag.srs"))
+                        Log.i(TAG, "rule-set $tag refreshed (${bytes.size} bytes)")
+                    } else {
+                        Log.w(TAG, "rule-set $tag refresh HTTP ${conn.responseCode}")
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "rule-set $tag refresh failed: ${e.message}")
+                }
+            }
+        }.start()
     }
 
     // -- entry points ---------------------------------------------------------
@@ -337,6 +372,8 @@ object BoxCore : CommandServerHandler {
             try {
                 server.startOrReloadService(localizeRuleSets(svc, content), overrideOptions())
                 setState(State.STARTED)
+            refreshRuleSets(svc)
+                refreshRuleSets(svc)
                 connectStatsClient()
             } catch (e: Exception) {
                 Log.e(TAG, "reload", e)
@@ -410,6 +447,7 @@ object BoxCore : CommandServerHandler {
                 Log.w(TAG, "core wants Wi-Fi state; SSID may be empty without location permission")
             }
             setState(State.STARTED)
+            refreshRuleSets(svc)
             connectStatsClient()
         } catch (e: Exception) {
             Log.e(TAG, "start", e)
