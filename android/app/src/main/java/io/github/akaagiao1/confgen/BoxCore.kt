@@ -255,6 +255,42 @@ object BoxCore : CommandServerHandler {
     private fun readConfig(context: Context): String =
         configFile(context).takeIf { it.exists() }?.readText().orEmpty()
 
+    /**
+     * Point the built-in remote rule-sets at the copies bundled in the app.
+     * First start cannot download them (no proxy yet, GitHub unreachable
+     * direct), which used to fail the whole core start.
+     */
+    private fun localizeRuleSets(context: Context, configJson: String): String {
+        return try {
+            val root = JSONObject(configJson)
+            val route = root.optJSONObject("route") ?: return configJson
+            val sets = route.optJSONArray("rule_set") ?: return configJson
+            val dir = File(context.filesDir, "rulesets").apply { mkdirs() }
+            var changed = false
+            for (i in 0 until sets.length()) {
+                val set = sets.optJSONObject(i) ?: continue
+                if (set.optString("type") != "remote") continue
+                val tag = set.optString("tag")
+                val b64 = BundledRuleSets.files[tag] ?: continue
+                val file = File(dir, "$tag.srs")
+                val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                if (!file.exists() || file.length() != bytes.size.toLong()) {
+                    file.writeBytes(bytes)
+                }
+                set.put("type", "local")
+                set.put("path", file.absolutePath)
+                set.remove("url")
+                set.remove("update_interval")
+                set.remove("download_detour")
+                changed = true
+            }
+            if (changed) root.toString() else configJson
+        } catch (e: Exception) {
+            Log.w(TAG, "localizeRuleSets failed, using config as-is", e)
+            configJson
+        }
+    }
+
     // -- entry points ---------------------------------------------------------
 
     /**
@@ -299,7 +335,7 @@ object BoxCore : CommandServerHandler {
             }
             setState(State.STARTING)
             try {
-                server.startOrReloadService(content, overrideOptions())
+                server.startOrReloadService(localizeRuleSets(svc, content), overrideOptions())
                 setState(State.STARTED)
                 connectStatsClient()
             } catch (e: Exception) {
@@ -367,7 +403,7 @@ object BoxCore : CommandServerHandler {
             DefaultNetworkMonitor.start(svc)
             val content = readConfig(svc)
             if (content.isBlank()) error("还没有配置：先在界面里填好节点再启动")
-            server.startOrReloadService(content, overrideOptions())
+            server.startOrReloadService(localizeRuleSets(svc, content), overrideOptions())
             if (server.needWIFIState()) {
                 // confgen configs do not use Wi-Fi rules by default; without
                 // location permission readWIFIState() just returns empty.

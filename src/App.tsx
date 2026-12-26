@@ -2723,7 +2723,7 @@ export default function App() {
                   : androidStatus.state === "stopping"
                     ? "停止中…"
                     : androidStatus.state === "error"
-                      ? `出错：${androidStatus.message || "内核启动失败"}`
+                      ? `出错：${(androidStatus.message || "内核启动失败").slice(0, 220)}${androidStatus.message.length > 220 ? "…" : ""}`
                       : "已停止"}
               {androidStatus.coreVersion && (
                 <span className="text-muted-foreground">内核 {androidStatus.coreVersion}</span>

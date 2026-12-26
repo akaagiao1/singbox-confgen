@@ -123,7 +123,9 @@ export function AndroidHome(props: {
             · 配置「{props.profileName}」· 点按切换 ›
           </span>
         </button>
-        {status.state === "error" && status.message && <p className="ahome-err">{status.message}</p>}
+        {status.state === "error" && status.message && (
+          <p className="ahome-err">{status.message.length > 220 ? `${status.message.slice(0, 220)}…` : status.message}</p>
+        )}
         <div className="ahome-stats">
           <div>
             <b className={delayClass(delay)}>{running && delay > 0 ? `${delay} ms` : "未测"}</b>

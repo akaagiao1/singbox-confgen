@@ -48,6 +48,30 @@ android {
     }
 }
 
+// The cat-girl launcher icon ships as base64 text (repo snapshot push is
+// UTF-8 only); decode it into a generated mipmap at build time.
+val decodeIcon = tasks.register("decodeIcon") {
+    val input = layout.projectDirectory.file("icon/ic_catgirl.png.b64")
+    val outputDir = layout.buildDirectory.dir("generated/res/icon/mipmap-xxxhdpi")
+    inputs.file(input)
+    outputs.dir(outputDir)
+    doLast {
+        val dir = outputDir.get().asFile.apply { mkdirs() }
+        val b64 = input.asFile.readText().replace(Regex("\\s"), "")
+        java.io.File(dir, "ic_catgirl.png").writeBytes(java.util.Base64.getDecoder().decode(b64))
+    }
+}
+
+android {
+    sourceSets {
+        getByName("main") {
+            res.srcDir(layout.buildDirectory.dir("generated/res/icon"))
+        }
+    }
+}
+
+tasks.named("preBuild") { dependsOn(decodeIcon) }
+
 tasks.withType<KotlinCompile>().configureEach {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
