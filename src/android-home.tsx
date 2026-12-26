@@ -64,6 +64,21 @@ export function AndroidHome(props: {
           : "未连接";
   const hint = running ? "点猫娘断开" : busy ? "稍等一下" : "点猫娘唤醒连接";
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [logsOpen, setLogsOpen] = useState(false);
+  const [logs, setLogs] = useState<string[]>([]);
+  useEffect(() => {
+    if (!logsOpen) return;
+    const read = () => {
+      try {
+        setLogs(JSON.parse(androidBridge()?.getLogs() ?? "[]") as string[]);
+      } catch {
+        setLogs([]);
+      }
+    };
+    read();
+    const t = window.setInterval(read, 1500);
+    return () => window.clearInterval(t);
+  }, [logsOpen]);
   const proxyGroup = status.groups.find((g) => g.tag === "proxy") ?? status.groups[0];
   const selectedItem = proxyGroup?.items.find((i) => i.tag === proxyGroup.selected);
   const delay = selectedItem?.delay ?? 0;
@@ -137,9 +152,29 @@ export function AndroidHome(props: {
             </button>
           ))}
         </div>
-        <p className="ahome-hint">{hint}</p>
+        <p className="ahome-hint">
+          {hint}
+          {running && (
+            <button type="button" className="ahome-logbtn" onClick={() => setLogsOpen(true)}>
+              日志
+            </button>
+          )}
+        </p>
       </section>
       <AndroidBottomNav active="home" onNavigate={props.onNavigate} />
+      {logsOpen && (
+        <div className="ahome-overlay" onClick={() => setLogsOpen(false)}>
+          <div className="ahome-picker ahome-logs" onClick={(e) => e.stopPropagation()}>
+            <div className="ahome-picker-head">
+              <b>内核日志</b>
+              <button type="button" onClick={() => setLogsOpen(false)}>
+                关闭
+              </button>
+            </div>
+            <pre>{logs.length > 0 ? logs.join("\n") : "暂无日志"}</pre>
+          </div>
+        </div>
+      )}
       {sheetOpen && (
         <div className="ahome-overlay" onClick={() => setSheetOpen(false)}>
           <div className="ahome-picker" onClick={(e) => e.stopPropagation()}>

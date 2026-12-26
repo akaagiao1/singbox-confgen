@@ -285,6 +285,9 @@ class MainActivity : Activity() {
         fun getStatus(): String = BoxCore.statusJson()
 
         @JavascriptInterface
+        fun getLogs(): String = BoxCore.logsJson()
+
+        @JavascriptInterface
         fun urlTest(tag: String): String = BoxCore.urlTest(tag)
 
         @JavascriptInterface

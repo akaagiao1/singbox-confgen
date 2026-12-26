@@ -17,6 +17,7 @@ import io.nekohasekai.libbox.CommandClient
 import io.nekohasekai.libbox.CommandClientHandler
 import io.nekohasekai.libbox.CommandClientOptions
 import io.nekohasekai.libbox.CommandGroup
+import io.nekohasekai.libbox.CommandLog
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.CommandServerHandler
 import io.nekohasekai.libbox.CommandStatus
@@ -89,6 +90,13 @@ object BoxCore : CommandServerHandler {
     @Volatile private var connectionsOut = 0
     @Volatile private var groupsJson = JSONArray()
     private var statsClient: CommandClient? = null
+    private val logBuffer = ArrayDeque<String>()
+
+    fun logsJson(): String {
+        val array = JSONArray()
+        synchronized(logBuffer) { logBuffer.forEach { array.put(it) } }
+        return array.toString()
+    }
 
     fun statusJson(): String = JSONObject()
         .put("state", status.state.name.lowercase())
@@ -119,7 +127,7 @@ object BoxCore : CommandServerHandler {
                     newCommandClient(
                         StatsHandler,
                         CommandClientOptions(
-                            commands = listOf(CommandStatus, CommandGroup),
+                            commands = listOf(CommandStatus, CommandGroup, CommandLog),
                             statusInterval = 1_000_000_000L,
                         ),
                     ),
@@ -171,12 +179,22 @@ object BoxCore : CommandServerHandler {
         override fun connected() {}
         override fun disconnected(message: String) {}
         override fun setDefaultLogLevel(level: Int) {}
-        override fun clearLogs() {}
-        override fun writeLogs(messageList: List<LogEntry>) {}
+        override fun clearLogs() {
+            synchronized(logBuffer) { logBuffer.clear() }
+        }
+
+        override fun writeLogs(messageList: List<LogEntry>) {
+            synchronized(logBuffer) {
+                for (entry in messageList) {
+                    logBuffer.addLast(entry.message)
+                    while (logBuffer.size > 500) logBuffer.removeFirst()
+                }
+            }
+        }
         override fun writeOutbounds(message: List<OutboundGroupItem>) {}
         override fun initializeClashMode(modeList: List<String>, currentMode: String) {}
         override fun updateClashMode(newMode: String) {}
-        override fun writeConnectionEvents(events: ConnectionEvents) {}
+        override fun writeConnectionEvents(events: ConnectionEvents?) {}
 
         override fun writeStatus(message: StatusMessage) {
             uplinkRate = message.uplink
@@ -252,6 +270,22 @@ object BoxCore : CommandServerHandler {
         }
         val intent = Intent(context, ConfgenVpnService::class.java).setAction(ACTION_START)
         ContextCompat.startForegroundService(context, intent)
+    }
+
+    fun hasSavedConfig(context: Context): Boolean = readConfig(context).isNotBlank()
+
+    /** Quick-settings tile toggle. Returns false when the app must open first. */
+    fun toggleFromTile(context: Context): Boolean {
+        return when (status.state) {
+            State.STARTED, State.STARTING -> { stop(); true }
+            State.STOPPED, State.ERROR -> {
+                if (!hasSavedConfig(context)) return false
+                if (android.net.VpnService.prepare(context) != null) return false
+                applyOrStart(context, readConfig(context))
+                true
+            }
+            State.STOPPING -> true
+        }
     }
 
     fun reload() {

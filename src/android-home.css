@@ -376,3 +376,12 @@ body.confgen-android .toast {
 .ahome-group .delay.mid { color: #ffd479; }
 .ahome-group .delay.bad { color: #ff9c9c; }
 .ahome-group .delay.dim { color: rgba(244,246,250,0.4); }
+.ahome-logbtn {
+  margin-left: 14px; border: 1px solid rgba(255,255,255,0.22); color: rgba(244,246,250,0.75);
+  background: rgba(255,255,255,0.05); border-radius: 999px; padding: 3px 12px; font-size: 12px;
+}
+.ahome-logs pre {
+  overflow-y: auto; margin: 0; font-size: 11px; line-height: 1.55;
+  color: rgba(244,246,250,0.8); white-space: pre-wrap; word-break: break-all;
+  font-family: ui-monospace, Menlo, monospace;
+}

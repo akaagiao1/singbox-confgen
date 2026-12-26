@@ -43,6 +43,7 @@ interface ConfgenAndroidNative {
   /** Returns "ok:<where>" or an error message. */
   saveConfig(name: string, text: string): string;
   coreVersion(): string;
+  getLogs(): string;
   urlTest(tag: string): string;
   selectOutbound(groupTag: string, itemTag: string): string;
 }
