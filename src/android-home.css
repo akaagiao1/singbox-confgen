@@ -1,0 +1,263 @@
+/* Android home: full-bleed anime cat girl + glass sheet. Dark always,
+   independent of the site theme. */
+.ahome {
+  position: fixed;
+  inset: 0;
+  background: #0a0c11;
+  color: #f4f6fa;
+  overflow: hidden;
+  font-family: -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+.ahome-hero {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: min(72svh, 660px);
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  transition: transform 0.16s ease;
+}
+.ahome-hero:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.ahome-hero:disabled {
+  cursor: default;
+}
+.ahome-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 8%;
+  opacity: 0;
+  transition: opacity 0.7s ease;
+  pointer-events: none;
+}
+.ahome-img.on {
+  opacity: 1;
+}
+.ahome-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(10, 12, 17, 0.45), transparent 24%, transparent 55%, rgba(10, 12, 17, 0.92) 96%);
+  pointer-events: none;
+}
+.ahome-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  padding: calc(env(safe-area-inset-top, 0px) + 18px) 24px 0;
+  pointer-events: none;
+}
+.ahome-brand {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.85);
+}
+.ahome-ver {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.6);
+  font-weight: 600;
+  margin-left: 8px;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+}
+.ahome-pill {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.55);
+  background: rgba(20, 22, 28, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(8px);
+}
+.ahome-pill.on {
+  color: #8fe3ae;
+  background: rgba(10, 20, 14, 0.5);
+  border-color: rgba(143, 227, 174, 0.45);
+}
+.ahome-sheet {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
+  background: rgba(16, 19, 27, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 30px;
+  padding: 20px 22px 16px;
+  backdrop-filter: blur(20px);
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.45);
+}
+.ahome-sheet.error {
+  border-color: rgba(255, 120, 120, 0.5);
+}
+.ahome-row1 {
+  display: flex;
+  align-items: center;
+}
+.ahome-row1 h1 {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.ahome-dur {
+  margin-left: auto;
+  text-align: right;
+}
+.ahome-dur b {
+  font-size: 16.5px;
+  color: #8fe3ae;
+  font-variant-numeric: tabular-nums;
+  display: block;
+}
+.ahome-dur span {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.42);
+  font-weight: 650;
+}
+.ahome-sub {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 7px 0 0;
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ahome-sub b {
+  color: #fff;
+}
+.ahome-err {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: #ff9c9c;
+  word-break: break-all;
+}
+.ahome-stats {
+  display: flex;
+  margin-top: 16px;
+  padding-top: 15px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+}
+.ahome-stats > div {
+  flex: 1;
+  text-align: center;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+.ahome-stats > div:last-child {
+  border-right: none;
+}
+.ahome-stats b {
+  font-size: 15.5px;
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.ahome-stats b.dim {
+  color: rgba(255, 255, 255, 0.5);
+}
+.ahome-stats span {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.42);
+  font-weight: 650;
+  display: block;
+  margin-top: 3px;
+}
+.ahome-seg {
+  display: flex;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 999px;
+  padding: 4px;
+  margin-top: 16px;
+}
+.ahome-seg button {
+  flex: 1;
+  text-align: center;
+  padding: 10px 0;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: rgba(255, 255, 255, 0.55);
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+.ahome-seg button.on {
+  background: #f4f6fa;
+  color: #0a0c11;
+}
+.ahome-hint {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.35);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+.ahome-nav {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 12px 0 calc(env(safe-area-inset-bottom, 0px) + 14px);
+  background: rgba(8, 10, 14, 0.78);
+  backdrop-filter: blur(16px);
+  z-index: 5;
+}
+.ahome-nav button {
+  background: none;
+  border: 0;
+  text-align: center;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.45);
+  font-weight: 650;
+  cursor: pointer;
+  padding: 0;
+}
+.ahome-nav svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  margin: 0 auto 3px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ahome-nav button.on {
+  color: #8fe3ae;
+}
+.ahome-nav button.on svg {
+  filter: drop-shadow(0 0 8px rgba(143, 227, 174, 0.55));
+}
+/* Bottom nav also sits under the config pages inside the Android app. */
+.ahome-nav.standalone {
+  position: fixed;
+}
+body:has(.ahome-nav.standalone) {
+  padding-bottom: 84px;
+}

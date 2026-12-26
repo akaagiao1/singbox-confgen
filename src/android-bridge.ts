@@ -8,6 +8,8 @@ export interface AndroidCoreStatus {
   state: AndroidCoreState;
   message: string;
   coreVersion: string;
+  /** Epoch ms when the core entered "started"; 0 when not running. */
+  startedAt: number;
 }
 
 interface ConfgenAndroidNative {
@@ -36,12 +38,13 @@ const parseStatus = (raw: unknown): AndroidCoreStatus | null => {
   try {
     const value = typeof raw === "string" ? JSON.parse(raw) : raw;
     if (!value || typeof value !== "object") return null;
-    const { state, message, coreVersion } = value as Record<string, unknown>;
+    const { state, message, coreVersion, startedAt } = value as Record<string, unknown>;
     if (typeof state !== "string") return null;
     return {
       state: state as AndroidCoreState,
       message: typeof message === "string" ? message : "",
       coreVersion: typeof coreVersion === "string" ? coreVersion : "",
+      startedAt: typeof startedAt === "number" ? startedAt : 0,
     };
   } catch {
     return null;

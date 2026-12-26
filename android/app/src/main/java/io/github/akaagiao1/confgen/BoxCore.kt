@@ -44,7 +44,7 @@ object BoxCore : CommandServerHandler {
 
     enum class State { STOPPED, STARTING, STARTED, STOPPING, ERROR }
 
-    data class Status(val state: State, val message: String = "")
+    data class Status(val state: State, val message: String = "", val startedAt: Long = 0)
 
     @Volatile
     var status: Status = Status(State.STOPPED)
@@ -71,10 +71,16 @@ object BoxCore : CommandServerHandler {
         .put("state", status.state.name.lowercase())
         .put("message", status.message)
         .put("coreVersion", coreVersion())
+        .put("startedAt", status.startedAt)
         .toString()
 
     private fun setState(state: State, message: String = "") {
-        status = Status(state, message)
+        val startedAt = when (state) {
+            State.STARTED -> if (status.state == State.STARTED) status.startedAt else System.currentTimeMillis()
+            State.STARTING, State.STOPPING -> status.startedAt
+            else -> 0L
+        }
+        status = Status(state, message, startedAt)
         Log.i(TAG, "state=$state $message")
         statusListener?.invoke(status)
         service?.let { updateForegroundNotification(it) }

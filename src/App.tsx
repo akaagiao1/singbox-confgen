@@ -10,6 +10,7 @@ import { CodeEditor } from "./code-editor";
 import { useDragSort } from "./drag-sort";
 import { copyText } from "./clipboard";
 import { androidBridge, isAndroidApp, subscribeAndroidStatus, type AndroidCoreStatus } from "./android-bridge";
+import { AndroidBottomNav, AndroidHome, type AndroidHomeTab } from "./android-home";
 import { POPULAR_RULE_SETS, RULE_SET_REPOS, canonicalSource, resolveRuleSet, ruleSetSourcePage, searchRuleSets } from "./rule-sets";
 import { RULE_SET_NAMES_DATE } from "./rule-set-names";
 import { ImportDialog, PasteNodesDialog } from "./import-dialog";
@@ -2077,6 +2078,8 @@ export default function App() {
   const [wrap, setWrap] = useState(false);
   // Android app only: embedded-core status pushed by the native shell.
   const [androidStatus, setAndroidStatus] = useState<AndroidCoreStatus | null>(null);
+  // Android app opens on the cat-girl home screen; config pages sit behind the bottom nav.
+  const [androidView, setAndroidView] = useState<"home" | "config">("home");
   useEffect(() => {
     if (!isAndroidApp()) return;
     return subscribeAndroidStatus(setAndroidStatus);
@@ -2460,11 +2463,12 @@ export default function App() {
     download("config.json", configText);
   };
   // Android app only: hand the generated config to the embedded sing-box core.
-  const startAndroidCore = async (verb: string) => {
+  const startAndroidCore = async (verb: string, profileOverride?: Profile) => {
     const bridge = androidBridge();
     if (!bridge) return;
     if (!(await confirmExport(verb))) return;
-    const androidProfile = { ...profile, settings: { ...profile.settings, platform: "android" as const } };
+    const base = profileOverride ?? profile;
+    const androidProfile = { ...base, settings: { ...base.settings, platform: "android" as const } };
     const result = bridge.start(JSON.stringify(generateConfig(androidProfile), null, 2));
     if (result !== "ok") notify(`启动失败：${result}`);
   };
@@ -2556,6 +2560,70 @@ export default function App() {
       </DropdownMenuContent>
     </DropdownMenu>
   );
+
+  const androidNavigate = (t: AndroidHomeTab) => {
+    if (t === "home") {
+      setAndroidView("home");
+      return;
+    }
+    setAndroidView("config");
+    setTab(t);
+    window.scrollTo(0, 0);
+  };
+  const androidToggle = () => {
+    if (!androidStatus) return;
+    if (androidStatus.state === "started") androidBridge()?.stop();
+    else if (androidStatus.state === "stopped" || androidStatus.state === "error") void startAndroidCore("启动");
+  };
+  const androidMode = (defaultMode: Settings["defaultMode"]) => {
+    if (defaultMode === profile.settings.defaultMode) return;
+    setSettings({ defaultMode });
+    // A mode change while running takes effect by reloading the core.
+    if (androidStatus?.state === "started") {
+      void startAndroidCore("切换模式", { ...profile, settings: { ...profile.settings, defaultMode } });
+    }
+  };
+  const proxyLabel =
+    profile.settings.proxyDefault === "auto"
+      ? "自动选择 · auto"
+      : (profile.groups.find((g) => g.id === profile.settings.proxyDefault)?.tag ?? "proxy");
+  const toastView = toast && (
+    <div className="toast flex items-center gap-3" role="status">
+      {toast.text}
+      {toast.undo && (
+        <button
+          type="button"
+          className="font-medium underline underline-offset-2"
+          onClick={() => {
+            const undo = toast.undo!;
+            setToast(null);
+            undo();
+          }}
+        >
+          撤销
+        </button>
+      )}
+    </div>
+  );
+
+  if (androidStatus && androidView === "home") {
+    return (
+      <>
+        <AndroidHome
+          status={androidStatus}
+          profileName={active.name}
+          nodeCount={profile.nodes.length}
+          proxyLabel={proxyLabel}
+          mode={profile.settings.defaultMode}
+          onToggle={androidToggle}
+          onMode={androidMode}
+          onNavigate={androidNavigate}
+        />
+        {dialogView}
+        {toastView}
+      </>
+    );
+  }
 
   return (
     <div className="flex min-h-svh flex-col bg-background text-foreground lg:h-svh">
@@ -3027,23 +3095,9 @@ export default function App() {
       </Sheet>
 
       {dialogView}
-      {toast && (
-        <div className="toast flex items-center gap-3" role="status">
-          {toast.text}
-          {toast.undo && (
-            <button
-              type="button"
-              className="font-medium underline underline-offset-2"
-              onClick={() => {
-                const undo = toast.undo!;
-                setToast(null);
-                undo();
-              }}
-            >
-              撤销
-            </button>
-          )}
-        </div>
+      {toastView}
+      {androidStatus && (
+        <AndroidBottomNav standalone active={tab === "nodes" || tab === "routing" || tab === "settings" ? tab : "settings"} onNavigate={androidNavigate} />
       )}
     </div>
   );
