@@ -190,7 +190,7 @@ git push --follow-tags
   - DNS 部分用 `test/dnswalk.ts` 按“模式 × 查询类型 × 域名类别”推演会问哪个服务器、最终怎么回答。
 - `test/normalize.ts`：抹平 SFM 重新保存配置时的写法差异（单元素数组、默认值、时长格式）。
 - `test/samples.ts`：覆盖全部节点模板和功能、平台组合的示例配置，供 schema 测试和 `sing-box check` 共用。
-- `test/schema.test.ts`：用 sing-box 1.14.9 与 1.15.0-beta.1 官方 JSON schema（`test/fixtures/sing-box-*.schema.json`）校验所有示例配置。
+- `test/schema.test.ts`：用 sing-box 1.14.9 与 1.15.0-beta.6 官方 JSON schema（`test/fixtures/sing-box-*.schema.json`）校验所有示例配置。
 - `test/storage.test.ts`：多套配置的存储和旧数据迁移。
 - `test/subscription.test.ts`：各协议分享链接、SIP008 和 base64 订阅的导入，以及生成的配置符合 schema。
 - `test/surge.test.ts`：覆盖 Surge 代理协议（含无名称单行、WireGuard / Tailscale 独立块、与分享链接混贴、追加到现有配置与冲突改名）。

@@ -410,12 +410,12 @@ export const TEMPLATES: NodeTemplate[] = [
   // "password": "",
   // 静态隧道地址（可选）：填了就用固定地址，不再向服务器申请，例如 WARP 等服务器分配的地址
   // "address": ["172.16.0.2/32"],
-  // 兼容选项（可选，beta.1 新增）：protocol 是 Extended CONNECT 的 :protocol 令牌，默认 "connect-ip"；
-  // http2_connect_mode "plain" 发普通 CONNECT（不带 :protocol/:path），capsule_include_context_id
-  // 关掉后 DATAGRAM 里不带 Context ID——服务器要求哪种就填哪种，一般不用改
+  // 兼容选项（可选）：protocol 是 Extended CONNECT 的 :protocol 令牌，默认 "connect-ip"；
+  // http2_connect_mode "plain" 发普通 CONNECT（不带 :protocol/:path），disable_capsule_context_id
+  // 打开后 DATAGRAM 里不带 Context ID——服务器要求哪种就填哪种，一般不用改
   // "protocol": "connect-ip",
   // "http2_connect_mode": "extended",
-  // "capsule_include_context_id": true,
+  // "disable_capsule_context_id": false,
   // 按需连接（sing-box 1.15+ 可选）：
   // "on_demand": false,
   "tls": {

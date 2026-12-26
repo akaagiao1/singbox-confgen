@@ -141,7 +141,7 @@ export function sampleProfiles(): SampleProfile[] {
           address: ["172.16.0.2/32"],
           protocol: "connect-ip",
           http2_connect_mode: "plain",
-          capsule_include_context_id: false,
+          disable_capsule_context_id: true,
         }),
       }),
       newNode({ tag: "ikev2-1", body: filledBody("ikev2-client", { on_demand: true }) }),
