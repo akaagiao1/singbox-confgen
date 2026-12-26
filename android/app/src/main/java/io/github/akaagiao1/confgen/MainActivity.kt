@@ -45,6 +45,17 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         webView = WebView(this)
+        // Android 15+ forces edge-to-edge; keep the page clear of the status
+        // and navigation bars (WebView env(safe-area-inset-*) reports 0).
+        webView.setBackgroundColor(0xFF0A0C11.toInt())
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout(),
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
         setContentView(webView)
         setupWebView()
         BoxCore.statusListener = { pushStatus() }

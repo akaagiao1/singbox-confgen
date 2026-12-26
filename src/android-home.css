@@ -385,3 +385,94 @@ body.confgen-android .toast {
   color: rgba(244,246,250,0.8); white-space: pre-wrap; word-break: break-all;
   font-family: ui-monospace, Menlo, monospace;
 }
+
+/* Material 3 pass for the config pages inside the Android app: M3 surfaces,
+   16dp cards, filled text fields, tonal chips, M3 navigation bar indicator. */
+body.confgen-android {
+  --md-surface: #10131a;
+  --md-surface-container: #171b24;
+  --md-surface-container-high: #1e2430;
+  --md-on-surface: #e6e9f2;
+  --md-on-surface-variant: #a8b0c2;
+  --md-outline: rgba(230, 233, 242, 0.14);
+  --md-primary: #8fe3ae;
+  --md-on-primary: #0c2416;
+  --md-secondary-container: rgba(143, 227, 174, 0.16);
+  background: var(--md-surface);
+  color: var(--md-on-surface);
+  font-family: Roboto, "Noto Sans SC", system-ui, sans-serif;
+}
+body.confgen-android .pixel-header {
+  background: var(--md-surface);
+  border-bottom: 1px solid var(--md-outline);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+body.confgen-android .pixel-panel,
+body.confgen-android [data-slot="card"] {
+  background: var(--md-surface-container);
+  border: 1px solid var(--md-outline);
+  border-radius: 16px;
+  box-shadow: none;
+}
+body.confgen-android input,
+body.confgen-android textarea,
+body.confgen-android [data-slot="select-trigger"] {
+  background: var(--md-surface-container-high);
+  border: 1px solid var(--md-outline);
+  border-radius: 12px;
+  min-height: 48px;
+}
+body.confgen-android input:focus,
+body.confgen-android textarea:focus {
+  border-color: var(--md-primary);
+  outline: 2px solid rgba(143, 227, 174, 0.35);
+  outline-offset: 0;
+}
+body.confgen-android button {
+  min-height: 40px;
+  border-radius: 999px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+body.confgen-android [data-slot="tabs-list"] {
+  background: var(--md-surface-container);
+  border-radius: 999px;
+  padding: 4px;
+}
+body.confgen-android [data-slot="tabs-trigger"] {
+  border-radius: 999px;
+  min-height: 36px;
+}
+body.confgen-android [data-slot="tabs-trigger"][data-state="active"] {
+  background: var(--md-secondary-container);
+  color: var(--md-primary);
+  box-shadow: none;
+}
+body.confgen-android [data-slot="badge"] {
+  border-radius: 8px;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface-variant);
+}
+body.confgen-android [data-slot="dialog-content"],
+body.confgen-android [data-slot="sheet-content"] {
+  background: var(--md-surface-container);
+  border-radius: 28px;
+  border: 1px solid var(--md-outline);
+}
+.ahome-nav {
+  background: rgba(16, 19, 26, 0.92);
+  border-top: 1px solid rgba(230, 233, 242, 0.1);
+  backdrop-filter: blur(18px);
+}
+.ahome-nav-item { position: relative; min-height: 56px; }
+.ahome-nav-item.active::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  width: 56px;
+  height: 32px;
+  border-radius: 999px;
+  background: rgba(143, 227, 174, 0.28);
+}
+.ahome-nav-item svg, .ahome-nav-item span { position: relative; z-index: 1; }

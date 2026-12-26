@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- The app UI is dark in both system modes (cat-girl home + config). -->
     <style name="Theme.Confgen" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#17191d</item>
-        <item name="android:statusBarColor">#17191d</item>
-        <item name="android:navigationBarColor">#17191d</item>
+        <item name="android:windowBackground">#0a0c11</item>
+        <item name="android:statusBarColor">#0a0c11</item>
+        <item name="android:navigationBarColor">#0a0c11</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>
