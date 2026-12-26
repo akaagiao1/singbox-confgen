@@ -2122,6 +2122,21 @@ export default function App() {
   };
 
   useEffect(() => saveStore(store), [store]);
+  // Inside the Android app the target platform is Android, full stop: fix up
+  // profiles created from the website defaults (apple) on sight.
+  useEffect(() => {
+    if (!androidStatus) return;
+    if (store.profiles.some((x) => x.profile.settings.platform !== "android")) {
+      setStore((s) => ({
+        ...s,
+        profiles: s.profiles.map((x) =>
+          x.profile.settings.platform === "android"
+            ? x
+            : { ...x, profile: { ...x.profile, settings: { ...x.profile.settings, platform: "android" as const } } },
+        ),
+      }));
+    }
+  }, [androidStatus, store.profiles]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), toast.undo ? 6000 : 2000);
