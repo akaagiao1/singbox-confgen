@@ -57,6 +57,10 @@ class MainActivity : Activity() {
             insets
         }
         setContentView(webView)
+        // Dark UI: force light status/navigation bar icons.
+        val controller = androidx.core.view.WindowCompat.getInsetsController(window, webView)
+        controller.isAppearanceLightStatusBars = false
+        controller.isAppearanceLightNavigationBars = false
         setupWebView()
         BoxCore.statusListener = { pushStatus() }
         webView.loadUrl("https://$ASSET_HOST/index.html")

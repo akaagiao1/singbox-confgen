@@ -527,3 +527,28 @@ body.confgen-android .pixel-header a[href*="github"] { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .ahome-img.on, .ahome-hero.is-running .ahome-glow { animation: none; }
 }
+
+/* Config pages share the home screen's world: same deep background with the
+   green aura, glass sheets, no web header. */
+body.confgen-android {
+  background:
+    radial-gradient(ellipse 90% 40% at 50% -6%, rgba(80, 255, 170, 0.13), transparent 70%),
+    linear-gradient(180deg, #0d1017, #0a0c11 40%);
+  background-attachment: fixed;
+}
+body.confgen-android .pixel-header { display: none !important; }
+body.confgen-android .pixel-panel,
+body.confgen-android [data-slot="card"] {
+  background: rgba(22, 26, 36, 0.72);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 24px;
+}
+body.confgen-android [data-slot="tabs-list"] {
+  background: rgba(22, 26, 36, 0.72);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+body.confgen-android h1, body.confgen-android h2, body.confgen-android h3 {
+  letter-spacing: 0.01em;
+}
