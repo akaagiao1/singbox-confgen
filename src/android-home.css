@@ -335,3 +335,44 @@ body.confgen-android .toast {
   color: #f4f6fa;
   bottom: 104px;
 }
+
+.ahome-stats b.good { color: #8fe3ae; }
+.ahome-stats b.mid { color: #ffd479; }
+.ahome-stats b.bad { color: #ff9c9c; }
+.ahome-overlay {
+  position: fixed; inset: 0; z-index: 40;
+  background: rgba(4, 6, 10, 0.55);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  display: flex; align-items: flex-end;
+}
+.ahome-picker {
+  width: 100%; max-height: 72svh; display: flex; flex-direction: column;
+  background: rgba(18, 22, 32, 0.92);
+  border: 1px solid rgba(255,255,255,0.12); border-bottom: none;
+  border-radius: 28px 28px 0 0;
+  padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
+  color: #f4f6fa;
+  animation: ahome-up 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+}
+@keyframes ahome-up { from { transform: translateY(40px); opacity: 0.4; } }
+.ahome-picker-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.ahome-picker-head b { font-size: 17px; }
+.ahome-picker-head button {
+  border: 1px solid rgba(143,227,174,0.45); color: #8fe3ae; background: rgba(143,227,174,0.1);
+  border-radius: 999px; padding: 6px 14px; font-size: 13px;
+}
+.ahome-picker-list { overflow-y: auto; }
+.ahome-group p { margin: 14px 2px 8px; font-size: 13px; color: rgba(244,246,250,0.55); }
+.ahome-group p span { margin-left: 8px; font-size: 11px; opacity: 0.7; }
+.ahome-group > button {
+  display: flex; justify-content: space-between; align-items: center; width: 100%;
+  padding: 13px 16px; margin-bottom: 8px; border-radius: 16px;
+  border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.04);
+  color: #f4f6fa; font-size: 15px; text-align: left;
+}
+.ahome-group > button.on { border-color: rgba(143,227,174,0.65); background: rgba(143,227,174,0.12); }
+.ahome-group .delay { font-size: 13px; font-variant-numeric: tabular-nums; }
+.ahome-group .delay.good { color: #8fe3ae; }
+.ahome-group .delay.mid { color: #ffd479; }
+.ahome-group .delay.bad { color: #ff9c9c; }
+.ahome-group .delay.dim { color: rgba(244,246,250,0.4); }

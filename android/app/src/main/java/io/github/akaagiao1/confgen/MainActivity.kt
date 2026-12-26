@@ -285,6 +285,13 @@ class MainActivity : Activity() {
         fun getStatus(): String = BoxCore.statusJson()
 
         @JavascriptInterface
+        fun urlTest(tag: String): String = BoxCore.urlTest(tag)
+
+        @JavascriptInterface
+        fun selectOutbound(groupTag: String, itemTag: String): String =
+            BoxCore.selectOutbound(groupTag, itemTag)
+
+        @JavascriptInterface
         fun coreVersion(): String = BoxCore.coreVersion()
 
         @JavascriptInterface

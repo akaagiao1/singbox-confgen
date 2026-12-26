@@ -13,15 +13,28 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import io.nekohasekai.libbox.CommandClient
+import io.nekohasekai.libbox.CommandClientHandler
+import io.nekohasekai.libbox.CommandClientOptions
+import io.nekohasekai.libbox.CommandGroup
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.CommandServerHandler
+import io.nekohasekai.libbox.CommandStatus
+import io.nekohasekai.libbox.ConnectionEvents
+import io.nekohasekai.libbox.LogEntry
+import io.nekohasekai.libbox.OutboundGroup
+import io.nekohasekai.libbox.OutboundGroupItem
+import io.nekohasekai.libbox.StatusMessage
 import io.nekohasekai.libbox.Notification
 import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.SetupOptions
 import io.nekohasekai.libbox.SystemProxyStatus
+import io.nekohasekai.libbox.newCommandClient
 import io.nekohasekai.libbox.newCommandServer
+import io.nekohasekai.libbox.newStandaloneCommandClient
 import io.nekohasekai.libbox.setup
 import io.nekohasekai.libbox.version
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
@@ -67,12 +80,139 @@ object BoxCore : CommandServerHandler {
 
     fun coreVersion(): String = runCatching { version() }.getOrDefault("unknown")
 
+    // Live stats from the core command client; zero/empty until connected.
+    @Volatile private var uplinkRate = 0L
+    @Volatile private var downlinkRate = 0L
+    @Volatile private var uplinkTotal = 0L
+    @Volatile private var downlinkTotal = 0L
+    @Volatile private var connectionsIn = 0
+    @Volatile private var connectionsOut = 0
+    @Volatile private var groupsJson = JSONArray()
+    private var statsClient: CommandClient? = null
+
     fun statusJson(): String = JSONObject()
         .put("state", status.state.name.lowercase())
         .put("message", status.message)
         .put("coreVersion", coreVersion())
         .put("startedAt", status.startedAt)
+        .put("uplinkRate", uplinkRate)
+        .put("downlinkRate", downlinkRate)
+        .put("uplinkTotal", uplinkTotal)
+        .put("downlinkTotal", downlinkTotal)
+        .put("connectionsIn", connectionsIn)
+        .put("connectionsOut", connectionsOut)
+        .put("groups", groupsJson)
         .toString()
+
+    private fun notifyStatus() {
+        statusListener?.invoke(status)
+    }
+
+    /** Subscribe to status + group streams once the core is up. */
+    private fun connectStatsClient() {
+        synchronized(lock) {
+            if (statsClient != null) return
+        }
+        executor.execute {
+            val client = runCatching {
+                checkNotNull(
+                    newCommandClient(
+                        StatsHandler,
+                        CommandClientOptions(
+                            commands = listOf(CommandStatus, CommandGroup),
+                            statusInterval = 1_000_000_000L,
+                        ),
+                    ),
+                ).also { it.connect() }
+            }.onFailure { Log.w(TAG, "stats client connect failed", it) }.getOrNull() ?: return@execute
+            synchronized(lock) {
+                if (status.state == State.STARTED && statsClient == null) {
+                    statsClient = client
+                } else {
+                    runCatching { client.use { it.disconnect() } }
+                }
+            }
+        }
+    }
+
+    private fun disconnectStatsClient() {
+        val client = synchronized(lock) {
+            val current = statsClient
+            statsClient = null
+            current
+        }
+        uplinkRate = 0; downlinkRate = 0; uplinkTotal = 0; downlinkTotal = 0
+        connectionsIn = 0; connectionsOut = 0; groupsJson = JSONArray()
+        if (client != null) {
+            Thread { runCatching { client.use { it.disconnect() } } }.start()
+        }
+    }
+
+    fun urlTest(tag: String): String {
+        if (status.state != State.STARTED) return "内核未运行"
+        Thread {
+            runCatching { checkNotNull(newStandaloneCommandClient()).use { it.urlTest(tag) } }
+                .onFailure { Log.w(TAG, "urlTest $tag failed", it) }
+        }.start()
+        return "ok"
+    }
+
+    fun selectOutbound(groupTag: String, itemTag: String): String {
+        if (status.state != State.STARTED) return "内核未运行"
+        Thread {
+            runCatching {
+                checkNotNull(newStandaloneCommandClient()).use { it.selectOutbound(groupTag, itemTag) }
+            }.onFailure { Log.w(TAG, "selectOutbound failed", it) }
+        }.start()
+        return "ok"
+    }
+
+    private object StatsHandler : CommandClientHandler {
+        override fun connected() {}
+        override fun disconnected(message: String) {}
+        override fun setDefaultLogLevel(level: Int) {}
+        override fun clearLogs() {}
+        override fun writeLogs(messageList: List<LogEntry>) {}
+        override fun writeOutbounds(message: List<OutboundGroupItem>) {}
+        override fun initializeClashMode(modeList: List<String>, currentMode: String) {}
+        override fun updateClashMode(newMode: String) {}
+        override fun writeConnectionEvents(events: ConnectionEvents) {}
+
+        override fun writeStatus(message: StatusMessage) {
+            uplinkRate = message.uplink
+            downlinkRate = message.downlink
+            uplinkTotal = message.uplinkTotal
+            downlinkTotal = message.downlinkTotal
+            connectionsIn = message.connectionsIn
+            connectionsOut = message.connectionsOut
+            notifyStatus()
+        }
+
+        override fun writeGroups(message: List<OutboundGroup>) {
+            val array = JSONArray()
+            for (group in message) {
+                val items = JSONArray()
+                for (item in group.items) {
+                    items.put(
+                        JSONObject()
+                            .put("tag", item.tag)
+                            .put("type", item.type)
+                            .put("delay", item.urlTestDelay),
+                    )
+                }
+                array.put(
+                    JSONObject()
+                        .put("tag", group.tag)
+                        .put("type", group.type)
+                        .put("selectable", group.selectable)
+                        .put("selected", group.selected)
+                        .put("items", items),
+                )
+            }
+            groupsJson = array
+            notifyStatus()
+        }
+    }
 
     private fun setState(state: State, message: String = "") {
         val startedAt = when (state) {
@@ -127,6 +267,7 @@ object BoxCore : CommandServerHandler {
             try {
                 server.startOrReloadService(content, overrideOptions())
                 setState(State.STARTED)
+                connectStatsClient()
             } catch (e: Exception) {
                 Log.e(TAG, "reload", e)
                 setState(State.ERROR, e.message ?: "内核重载失败")
@@ -199,6 +340,7 @@ object BoxCore : CommandServerHandler {
                 Log.w(TAG, "core wants Wi-Fi state; SSID may be empty without location permission")
             }
             setState(State.STARTED)
+            connectStatsClient()
         } catch (e: Exception) {
             Log.e(TAG, "start", e)
             cleanupCore()
@@ -215,6 +357,7 @@ object BoxCore : CommandServerHandler {
     }
 
     private fun cleanupCore() {
+        disconnectStatsClient()
         tunFileDescriptor?.let { pfd ->
             runCatching { pfd.close() }
             tunFileDescriptor = null

@@ -4,12 +4,34 @@
 
 export type AndroidCoreState = "stopped" | "starting" | "started" | "stopping" | "error";
 
+export interface AndroidGroupItem {
+  tag: string;
+  type: string;
+  /** URL-test delay in ms; 0 = not tested / failed. */
+  delay: number;
+}
+
+export interface AndroidGroup {
+  tag: string;
+  type: string;
+  selectable: boolean;
+  selected: string;
+  items: AndroidGroupItem[];
+}
+
 export interface AndroidCoreStatus {
   state: AndroidCoreState;
   message: string;
   coreVersion: string;
   /** Epoch ms when the core entered "started"; 0 when not running. */
   startedAt: number;
+  uplinkRate: number;
+  downlinkRate: number;
+  uplinkTotal: number;
+  downlinkTotal: number;
+  connectionsIn: number;
+  connectionsOut: number;
+  groups: AndroidGroup[];
 }
 
 interface ConfgenAndroidNative {
@@ -21,6 +43,8 @@ interface ConfgenAndroidNative {
   /** Returns "ok:<where>" or an error message. */
   saveConfig(name: string, text: string): string;
   coreVersion(): string;
+  urlTest(tag: string): string;
+  selectOutbound(groupTag: string, itemTag: string): string;
 }
 
 declare global {
@@ -38,13 +62,36 @@ const parseStatus = (raw: unknown): AndroidCoreStatus | null => {
   try {
     const value = typeof raw === "string" ? JSON.parse(raw) : raw;
     if (!value || typeof value !== "object") return null;
-    const { state, message, coreVersion, startedAt } = value as Record<string, unknown>;
-    if (typeof state !== "string") return null;
+    const v = value as Record<string, unknown>;
+    if (typeof v.state !== "string") return null;
+    const num = (x: unknown) => (typeof x === "number" ? x : 0);
+    const groups = Array.isArray(v.groups)
+      ? (v.groups as Record<string, unknown>[]).map((g) => ({
+          tag: String(g.tag ?? ""),
+          type: String(g.type ?? ""),
+          selectable: g.selectable === true,
+          selected: String(g.selected ?? ""),
+          items: Array.isArray(g.items)
+            ? (g.items as Record<string, unknown>[]).map((i) => ({
+                tag: String(i.tag ?? ""),
+                type: String(i.type ?? ""),
+                delay: num(i.delay),
+              }))
+            : [],
+        }))
+      : [];
     return {
-      state: state as AndroidCoreState,
-      message: typeof message === "string" ? message : "",
-      coreVersion: typeof coreVersion === "string" ? coreVersion : "",
-      startedAt: typeof startedAt === "number" ? startedAt : 0,
+      state: v.state as AndroidCoreState,
+      message: typeof v.message === "string" ? v.message : "",
+      coreVersion: typeof v.coreVersion === "string" ? v.coreVersion : "",
+      startedAt: num(v.startedAt),
+      uplinkRate: num(v.uplinkRate),
+      downlinkRate: num(v.downlinkRate),
+      uplinkTotal: num(v.uplinkTotal),
+      downlinkTotal: num(v.downlinkTotal),
+      connectionsIn: num(v.connectionsIn),
+      connectionsOut: num(v.connectionsOut),
+      groups,
     };
   } catch {
     return null;
