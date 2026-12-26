@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">sing-box 配置生成器</string>
+    <string name="notification_channel_service">VPN 服务</string>
+    <string name="notification_channel_core">sing-box 通知</string>
+    <string name="status_starting">正在启动…</string>
+    <string name="status_started">运行中</string>
+    <string name="status_stopping">正在停止…</string>
+    <string name="action_stop">停止</string>
+</resources>

@@ -9,6 +9,7 @@ import { useDialogs } from "./dialog";
 import { CodeEditor } from "./code-editor";
 import { useDragSort } from "./drag-sort";
 import { copyText } from "./clipboard";
+import { androidBridge, isAndroidApp, subscribeAndroidStatus, type AndroidCoreStatus } from "./android-bridge";
 import { POPULAR_RULE_SETS, RULE_SET_REPOS, canonicalSource, resolveRuleSet, ruleSetSourcePage, searchRuleSets } from "./rule-sets";
 import { RULE_SET_NAMES_DATE } from "./rule-set-names";
 import { ImportDialog, PasteNodesDialog } from "./import-dialog";
@@ -2074,6 +2075,12 @@ export default function App() {
   /** The node, group or tailnet last opened or edited; the preview follows it. */
   const [focusId, setFocusId] = useState<string | null>(null);
   const [wrap, setWrap] = useState(false);
+  // Android app only: embedded-core status pushed by the native shell.
+  const [androidStatus, setAndroidStatus] = useState<AndroidCoreStatus | null>(null);
+  useEffect(() => {
+    if (!isAndroidApp()) return;
+    return subscribeAndroidStatus(setAndroidStatus);
+  }, []);
   const settingsPane = useRef<HTMLElement>(null);
   const active = store.profiles.find((p) => p.id === store.activeId) ?? store.profiles[0];
   const profile = active.profile;
@@ -2443,7 +2450,23 @@ export default function App() {
     notify((await copyText(configText)) ? "已复制到剪贴板" : "复制失败，请手动选择");
   };
   const downloadConfig = async () => {
-    if (await confirmExport("下载")) download("config.json", configText);
+    if (!(await confirmExport("下载"))) return;
+    const bridge = androidBridge();
+    if (bridge) {
+      const result = bridge.saveConfig("config.json", configText);
+      notify(result.startsWith("ok") ? `已保存到 ${result.slice(3)}` : `保存失败：${result}`);
+      return;
+    }
+    download("config.json", configText);
+  };
+  // Android app only: hand the generated config to the embedded sing-box core.
+  const startAndroidCore = async (verb: string) => {
+    const bridge = androidBridge();
+    if (!bridge) return;
+    if (!(await confirmExport(verb))) return;
+    const androidProfile = { ...profile, settings: { ...profile.settings, platform: "android" as const } };
+    const result = bridge.start(JSON.stringify(generateConfig(androidProfile), null, 2));
+    if (result !== "ok") notify(`启动失败：${result}`);
   };
 
   const manageMenu = (
@@ -2604,6 +2627,62 @@ export default function App() {
           </div>
         </div>
       </header>
+      {androidStatus && (
+        <div className="shrink-0 border-b bg-background">
+          <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 lg:max-w-[1400px]">
+            <span className="flex items-center gap-2 text-sm">
+              <span
+                className="dot"
+                style={{
+                  background:
+                    androidStatus.state === "started"
+                      ? "var(--sb-ok)"
+                      : androidStatus.state === "error"
+                        ? "var(--destructive)"
+                        : androidStatus.state === "stopped"
+                          ? "var(--muted-foreground)"
+                          : "var(--sb-warn)",
+                }}
+                aria-hidden
+              />
+              {androidStatus.state === "started"
+                ? "运行中"
+                : androidStatus.state === "starting"
+                  ? "启动中…"
+                  : androidStatus.state === "stopping"
+                    ? "停止中…"
+                    : androidStatus.state === "error"
+                      ? `出错：${androidStatus.message || "内核启动失败"}`
+                      : "已停止"}
+              {androidStatus.coreVersion && (
+                <span className="text-muted-foreground">内核 {androidStatus.coreVersion}</span>
+              )}
+            </span>
+            <span className="ml-auto flex items-center gap-1.5">
+              {(androidStatus.state === "started" || androidStatus.state === "starting") && (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={androidStatus.state !== "started"}
+                    onClick={() => void startAndroidCore("应用新配置")}
+                  >
+                    应用新配置
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => androidBridge()?.stop()}>
+                    停止
+                  </Button>
+                </>
+              )}
+              {(androidStatus.state === "stopped" || androidStatus.state === "error") && (
+                <Button size="sm" onClick={() => void startAndroidCore("启动")}>
+                  启动
+                </Button>
+              )}
+            </span>
+          </div>
+        </div>
+      )}
       <ImportDialog open={importing} onOpenChange={setImporting} onImport={importConfig} />
       <PasteNodesDialog
         open={pastingNodes}

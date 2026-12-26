@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pre-API-26 launcher icon: same pixel cat on its cream background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <path
+        android:fillColor="#f7f3e8"
+        android:pathData="M0,0h32v32H0z" />
+    <path
+        android:fillColor="#20242a"
+        android:pathData="M25,12h5v13h-2v2h-4v-3h2v-9h-1z" />
+    <path
+        android:fillColor="#20242a"
+        android:pathData="M5,1h5v2h2v4H5zM18,5h2V3h2V1h5v6h-9z" />
+    <path
+        android:fillColor="#f2a7ad"
+        android:pathData="M7,3h2v3H7zM21,3h2v3h-2z" />
+    <path
+        android:fillColor="#20242a"
+        android:pathData="M4,7h22v3h1v8h-2v2H5v-2H3v-8h1zM6,20h18v8h-2v3h-6v-3h-2v3H8v-3H6z" />
+    <path
+        android:fillColor="#fffdf7"
+        android:pathData="M14,8h2v6h4v6H10v-6h4zM11,20h8v8h-8z" />
+    <path
+        android:fillColor="#d8dc7a"
+        android:pathData="M7,11h4v5H7zM19,11h4v5h-4z" />
+    <path
+        android:fillColor="#20242a"
+        android:pathData="M8,11h2v4H8zM20,11h2v4h-2z" />
+    <path
+        android:fillColor="#f2a7ad"
+        android:pathData="M14,16h2v1h-1v1h-1z" />
+</vector>
