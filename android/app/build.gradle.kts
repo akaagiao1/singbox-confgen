@@ -1,3 +1,5 @@
+import java.io.File
+import java.util.Base64
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
@@ -36,6 +38,12 @@ android {
         buildConfig = true
     }
 
+    sourceSets {
+        getByName("main") {
+            res.directories += layout.buildDirectory.dir("generated/res/icon").get().asFile.path
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -58,15 +66,7 @@ val decodeIcon = tasks.register("decodeIcon") {
     doLast {
         val dir = outputDir.get().asFile.apply { mkdirs() }
         val b64 = input.asFile.readText().replace(Regex("\\s"), "")
-        java.io.File(dir, "ic_catgirl.png").writeBytes(java.util.Base64.getDecoder().decode(b64))
-    }
-}
-
-android {
-    sourceSets {
-        getByName("main") {
-            res.srcDir(layout.buildDirectory.dir("generated/res/icon"))
-        }
+        File(dir, "ic_catgirl.png").writeBytes(Base64.getDecoder().decode(b64))
     }
 }
 
