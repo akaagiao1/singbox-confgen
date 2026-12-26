@@ -484,3 +484,46 @@ body.confgen-android [data-slot="tabs-trigger"] {
 }
 body.confgen-android [data-slot="tabs-trigger"]::after { display: none !important; }
 body.confgen-android .pixel-header a[href*="github"] { display: none; }
+
+/* Living cat-girl: breathing float, state-driven tempo and glow. */
+@keyframes ahome-breathe {
+  0%, 100% { transform: scale(1.04) translateY(0); }
+  50% { transform: scale(1.065) translateY(-8px); }
+}
+@keyframes ahome-sway {
+  0%, 100% { transform: scale(1.04) translateY(0) rotate(0deg); }
+  33% { transform: scale(1.055) translateY(-6px) rotate(0.35deg); }
+  66% { transform: scale(1.055) translateY(-3px) rotate(-0.35deg); }
+}
+@keyframes ahome-glow-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.75; }
+}
+.ahome-img.on {
+  animation: ahome-breathe 4.6s ease-in-out infinite;
+  will-change: transform;
+}
+.ahome-hero.is-running .ahome-img.on {
+  animation: ahome-sway 5.2s ease-in-out infinite;
+}
+.ahome-hero.is-sleeping .ahome-img.on {
+  animation-duration: 6.8s;
+  filter: saturate(0.82) brightness(0.92);
+}
+.ahome-hero.is-busy .ahome-img.on {
+  animation-duration: 1.6s;
+}
+.ahome-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 70% 42% at 50% 30%, rgba(80, 255, 170, 0.22), transparent 70%);
+  opacity: 0;
+  transition: opacity 0.8s ease;
+}
+.ahome-hero.is-running .ahome-glow {
+  animation: ahome-glow-pulse 3.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ahome-img.on, .ahome-hero.is-running .ahome-glow { animation: none; }
+}

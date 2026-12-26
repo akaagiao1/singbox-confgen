@@ -87,7 +87,7 @@ export function AndroidHome(props: {
     <div className="ahome">
       <button
         type="button"
-        className="ahome-hero"
+        className={`ahome-hero ${running ? "is-running" : busy ? "is-busy" : "is-sleeping"}`}
         onClick={props.onToggle}
         disabled={busy}
         aria-label={running ? "断开连接" : "开始连接"}
@@ -95,6 +95,7 @@ export function AndroidHome(props: {
         <img className={`ahome-img ${running ? "on" : ""}`} src={awakeImg} alt="" draggable={false} />
         <img className={`ahome-img ${busy ? "on" : ""}`} src={wakingImg} alt="" draggable={false} />
         <img className={`ahome-img ${!running && !busy ? "on" : ""}`} src={sleepImg} alt="" draggable={false} />
+        <span className="ahome-glow" aria-hidden />
         <span className="ahome-shade" aria-hidden />
       </button>
       <header className="ahome-top">
