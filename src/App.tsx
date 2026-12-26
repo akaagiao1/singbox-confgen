@@ -2082,6 +2082,9 @@ export default function App() {
   const [androidView, setAndroidView] = useState<"home" | "config">("home");
   useEffect(() => {
     if (!isAndroidApp()) return;
+    // Inside the app the whole UI follows the home screen's dark anime theme.
+    document.documentElement.classList.add("dark");
+    document.body.classList.add("confgen-android");
     return subscribeAndroidStatus(setAndroidStatus);
   }, []);
   const settingsPane = useRef<HTMLElement>(null);
