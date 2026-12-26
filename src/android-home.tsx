@@ -102,7 +102,7 @@ export function AndroidHome(props: {
         <span className="ahome-brand">Confgen</span>
         <span className="ahome-ver">sing-box {status.coreVersion || ""}</span>
         <span className={`ahome-pill ${running ? "on" : ""}`}>
-          {running ? `● ${duration}` : busy ? "◐ 连接中" : "○ 未连接"}
+          {running ? "● 已连接" : busy ? "◐ 连接中" : "○ 未连接"}
         </span>
       </header>
       <section className={`ahome-sheet ${status.state === "error" ? "error" : ""}`}>

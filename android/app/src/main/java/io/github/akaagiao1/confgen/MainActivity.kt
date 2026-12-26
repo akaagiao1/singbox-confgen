@@ -54,6 +54,16 @@ class MainActivity : Activity() {
                     androidx.core.view.WindowInsetsCompat.Type.displayCutout(),
             )
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            // Fixed-position UI ignores WebView padding; hand the page the
+            // real insets as CSS variables (env(safe-area-*) reports 0).
+            val density = resources.displayMetrics.density
+            val top = (bars.top / density).toInt()
+            val bottom = (bars.bottom / density).toInt()
+            webView.evaluateJavascript(
+                "document.documentElement.style.setProperty('--safe-top','${top}px');" +
+                    "document.documentElement.style.setProperty('--safe-bottom','${bottom}px')",
+                null,
+            )
             insets
         }
         setContentView(webView)
