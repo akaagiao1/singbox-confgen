@@ -1,0 +1,143 @@
+name: iOS
+
+# Full client: confgen web UI + embedded sing-box core (libbox), unsigned
+# build. Signing needs a paid Apple Developer team (Network Extension
+# entitlement); CI only proves the code builds and packages an unsigned IPA
+# that can be signed later on a Mac. The core is pinned; bump CORE_VERSION
+# and re-verify config compatibility before shipping a newer core.
+on:
+  push:
+    branches: [ios-client]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CORE_VERSION: 1.15.0-beta.6
+
+jobs:
+  build-libbox:
+    name: Build Libbox.xcframework (iOS, sing-box 1.15.0-beta.6)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout sing-box
+        uses: actions/checkout@v4
+        with:
+          repository: SagerNet/sing-box
+          ref: v1.15.0-beta.6
+          fetch-depth: 1
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: 1.27.5
+          cache: false
+      - name: Cache Go modules
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-macos-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-macos-
+      - name: Cache Go build
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/go-build
+          key: libbox-go-build-ios-1.27.5-${{ hashFiles('go.sum') }}
+          restore-keys: libbox-go-build-ios-1.27.5-
+      - name: Build library
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          # TARGET=ios should select every iOS slice (device + simulator);
+          # fall back to the device slice the official CI builds.
+          make lib_apple TARGET=ios VERSION=${{ env.CORE_VERSION }} OUT=$PWD/dist-libbox \
+            || make lib_apple TARGET=ios/arm64 VERSION=${{ env.CORE_VERSION }} OUT=$PWD/dist-libbox
+          find dist-libbox -maxdepth 3 | head -n 50
+      - name: Upload Libbox
+        uses: actions/upload-artifact@v4
+        with:
+          name: libbox-ios
+          path: dist-libbox
+          compression-level: 1
+          if-no-files-found: error
+
+  build-app:
+    name: Build app (unsigned IPA)
+    runs-on: macos-latest
+    needs: build-libbox
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Download Libbox
+        uses: actions/download-artifact@v4
+        with:
+          name: libbox-ios
+          path: dist-libbox
+      - name: Place Libbox.xcframework
+        run: |
+          find dist-libbox -maxdepth 4 | head -n 50
+          XCFRAMEWORK=$(find dist-libbox -name '*.xcframework' -maxdepth 4 | head -n 1)
+          if [ -z "$XCFRAMEWORK" ]; then
+            echo "no xcframework in libbox artifact" >&2
+            exit 1
+          fi
+          mkdir -p ios/Frameworks
+          rm -rf ios/Frameworks/Libbox.xcframework
+          cp -R "$XCFRAMEWORK" ios/Frameworks/Libbox.xcframework
+          ls ios/Frameworks/Libbox.xcframework
+          # Keep the generated Swift interface in the log for API debugging.
+          find ios/Frameworks/Libbox.xcframework -name '*.swiftinterface' | head -n 5
+      - name: Prepare assets (icon, rule-sets, web UI)
+        run: sh ios/scripts/prepare-assets.sh
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build for device (unsigned)
+        run: |
+          xcodebuild -project ios/Confgen.xcodeproj -scheme Confgen \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            build
+      - name: Build for simulator (unsigned, if slice present)
+        run: |
+          if ls ios/Frameworks/Libbox.xcframework | grep -qi simulator; then
+            xcodebuild -project ios/Confgen.xcodeproj -scheme Confgen \
+              -configuration Debug -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath ios/build-simulator \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+              build
+          else
+            echo "no simulator slice in Libbox.xcframework; skipping simulator build"
+          fi
+      - name: Package unsigned IPA
+        run: |
+          APP=$(find ios/build/Build/Products -name 'Confgen.app' -maxdepth 3 | head -n 1)
+          if [ -z "$APP" ]; then
+            echo "Confgen.app not found" >&2
+            find ios/build/Build/Products -maxdepth 3
+            exit 1
+          fi
+          ls "$APP"
+          ls "$APP/PlugIns" || true
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry singbox-confgen-ios-unsigned.ipa Payload
+          ls -lh singbox-confgen-ios-unsigned.ipa
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: singbox-confgen-ios-unsigned
+          path: singbox-confgen-ios-unsigned.ipa
+          compression-level: 0
+          if-no-files-found: error
