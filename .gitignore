@@ -12,3 +12,13 @@ android/local.properties
 android/app/libs/*.aar
 android/app/src/main/assets/www/
 *.apk
+
+# iOS client build outputs (generated in CI / locally, never committed)
+ios/Confgen.xcodeproj/
+ios/Frameworks/*
+!ios/Frameworks/.gitkeep
+ios/App/www/*
+!ios/App/www/.gitkeep
+ios/PacketTunnel/rulesets/*.srs
+ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+*.ipa

@@ -9,7 +9,7 @@ import { useDialogs } from "./dialog";
 import { CodeEditor } from "./code-editor";
 import { useDragSort } from "./drag-sort";
 import { copyText } from "./clipboard";
-import { androidBridge, isAndroidApp, subscribeAndroidStatus, type AndroidCoreStatus } from "./android-bridge";
+import { androidBridge, bridgePlatform, isAndroidApp, subscribeAndroidStatus, type AndroidCoreStatus } from "./android-bridge";
 import { AndroidBottomNav, AndroidHome, type AndroidHomeTab } from "./android-home";
 import { POPULAR_RULE_SETS, RULE_SET_REPOS, canonicalSource, resolveRuleSet, ruleSetSourcePage, searchRuleSets } from "./rule-sets";
 import { RULE_SET_NAMES_DATE } from "./rule-set-names";
@@ -2122,17 +2122,18 @@ export default function App() {
   };
 
   useEffect(() => saveStore(store), [store]);
-  // Inside the Android app the target platform is Android, full stop: fix up
-  // profiles created from the website defaults (apple) on sight.
+  // Inside a native app the target platform is the device platform, full
+  // stop: fix up profiles created from the website defaults on sight.
   useEffect(() => {
     if (!androidStatus) return;
-    if (store.profiles.some((x) => x.profile.settings.platform !== "android")) {
+    const platform = bridgePlatform();
+    if (store.profiles.some((x) => x.profile.settings.platform !== platform)) {
       setStore((s) => ({
         ...s,
         profiles: s.profiles.map((x) =>
-          x.profile.settings.platform === "android"
+          x.profile.settings.platform === platform
             ? x
-            : { ...x, profile: { ...x.profile, settings: { ...x.profile.settings, platform: "android" as const } } },
+            : { ...x, profile: { ...x.profile, settings: { ...x.profile.settings, platform } } },
         ),
       }));
     }
@@ -2486,7 +2487,7 @@ export default function App() {
     if (!bridge) return;
     if (!(await confirmExport(verb))) return;
     const base = profileOverride ?? profile;
-    const androidProfile = { ...base, settings: { ...base.settings, platform: "android" as const } };
+    const androidProfile = { ...base, settings: { ...base.settings, platform: bridgePlatform() } };
     const result = bridge.start(JSON.stringify(generateConfig(androidProfile), null, 2));
     if (result !== "ok") notify(`启动失败：${result}`);
   };

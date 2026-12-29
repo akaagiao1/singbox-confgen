@@ -1,6 +1,8 @@
-// Bridge to the Android app shell (android/ in this repo). The native side
-// injects `window.ConfgenAndroid`; on the plain web it is absent and every
-// helper here is a no-op, so the site behaves exactly as before.
+// Bridge to the native app shells (android/ and ios/ in this repo). The
+// native side injects `window.ConfgenAndroid` (the iOS shell injects a
+// synchronous shim over WKScriptMessageHandler with the same shape); on the
+// plain web it is absent and every helper here is a no-op, so the site
+// behaves exactly as before.
 
 export type AndroidCoreState = "stopped" | "starting" | "started" | "stopping" | "error";
 
@@ -46,6 +48,8 @@ interface ConfgenAndroidNative {
   getLogs(): string;
   urlTest(tag: string): string;
   selectOutbound(groupTag: string, itemTag: string): string;
+  /** Target platform for generated configs; Android shells omit it. */
+  platform?(): string;
 }
 
 declare global {
@@ -58,6 +62,10 @@ export const androidBridge = (): ConfgenAndroidNative | null =>
   typeof window !== "undefined" ? (window.ConfgenAndroid ?? null) : null;
 
 export const isAndroidApp = (): boolean => androidBridge() !== null;
+
+/** Platform the embedded core runs on: "android" unless the shell says so. */
+export const bridgePlatform = (): "android" | "apple" =>
+  androidBridge()?.platform?.() === "apple" ? "apple" : "android";
 
 const parseStatus = (raw: unknown): AndroidCoreStatus | null => {
   try {
