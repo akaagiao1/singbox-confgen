@@ -4,6 +4,7 @@
 // renders a controlled config fragment plus strictly-validated PowerShell steps to run by hand.
 
 import { useId, useMemo, useState } from "react";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { Check, Copy, Download, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -70,6 +71,7 @@ export function RemoteWizardPanel(props: {
   onDownloadMerged: (text: string) => Promise<boolean>;
 }) {
   const id = useId();
+  const reduceMotion = useReducedMotion();
   const [enabled, setEnabled] = useState(false);
   const [endpointTag, setEndpointTag] = useState("");
   const [magicDnsName, setMagicDnsName] = useState("");
@@ -113,8 +115,21 @@ export function RemoteWizardPanel(props: {
         <Switch id={`${id}-toggle`} checked={enabled} onCheckedChange={setEnabled} />
       </Field>
 
+      <AnimatePresence initial={false}>
       {enabled && (
-        <>
+        <m.div
+          key="wizard"
+          initial={{ height: 0, opacity: 0 }}
+          animate={{ height: "auto", opacity: 1 }}
+          exit={{ height: 0, opacity: 0 }}
+          transition={
+            reduceMotion
+              ? { duration: 0 }
+              : { height: { duration: 0.32, ease: [0.22, 1, 0.36, 1] }, opacity: { duration: 0.2, ease: "easeOut" } }
+          }
+          style={{ overflow: "hidden" }}
+        >
+        <div className="flex flex-col gap-4">
           {props.kernelVersion === "1.14" && (
             <p className="flex gap-1.5 rounded-md border border-amber-600/40 bg-amber-500/10 p-2.5 text-xs" role="note">
               <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
@@ -268,8 +283,10 @@ export function RemoteWizardPanel(props: {
               ))}
             </dl>
           </div>
-        </>
+        </div>
+        </m.div>
       )}
+      </AnimatePresence>
     </section>
   );
 }

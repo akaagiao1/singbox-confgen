@@ -1,4 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
+import { LazyMotion, domAnimation, m, useReducedMotion } from "motion/react";
+import NumberFlow from "@number-flow/react";
 import type { DnsRule, DnsRuleServer, Platform, Profile, ProxyGroup, ProxyNode, RemoteDnsChoice, RemoteDnsProtocol, RouteRule, RuleSetContent, RuleSetRef, Settings, Tailnet } from "./types";
 import { TEMPLATES } from "./templates";
 import { BUILT_IN_RULE_TARGETS, REMOTE_DNS, RESERVED_TAGS, cleanLines, customDnsServer, dnsRuleTag, generateConfig, nodeObject, proxyChoices, parseDomainList, parseRuleList, tailnetEndpoint, validate, type DomainMatch, type Issue } from "./generate";
@@ -469,7 +471,7 @@ function ChoiceCards<T extends string>(props: {
               (next as HTMLElement | undefined)?.focus();
             }}
             className={cn(
-              "flex items-start gap-2.5 rounded-md border px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/30",
+              "choice-card flex items-start gap-2.5 rounded-md border px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
               checked ? "border-primary bg-primary/[0.04]" : "hover:bg-muted/50",
             )}
           >
@@ -480,7 +482,7 @@ function ChoiceCards<T extends string>(props: {
               )}
               aria-hidden
             >
-              {checked && <span className="size-1.5 rounded-full bg-primary" />}
+              {checked && <span className="choice-dot size-1.5 rounded-full bg-primary" />}
             </span>
             <span className="flex flex-col gap-0.5">
               <span className="text-xs font-medium">{o.label}</span>
@@ -890,7 +892,16 @@ function Intro(props: { children: ReactNode }) {
 
 /** How many there are, beside a tab or list title: the same pill in both places. */
 function Count(props: { n: number; className?: string }) {
-  return <span className={cn("rounded-[2px] border border-border bg-accent px-1.5 text-[11px] leading-4 font-normal text-muted-foreground tabular-nums", props.className)}>{props.n}</span>;
+  return (
+    <span className={cn("rounded-[2px] border border-border bg-accent px-1.5 text-[11px] leading-4 font-normal text-muted-foreground tabular-nums", props.className)}>
+      <NumberFlow
+        value={props.n}
+        transformTiming={{ duration: 450, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }}
+        spinTiming={{ duration: 450, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }}
+        opacityTiming={{ duration: 200, easing: "ease-out" }}
+      />
+    </span>
+  );
 }
 
 /** Title and count of a list, with its actions on the right. */
@@ -1803,25 +1814,33 @@ function StartPage(props: {
   onDownload: () => void;
 }) {
   const { settings: s } = props;
+  const reduceMotion = useReducedMotion();
+  // Entry cards lift toward the cursor and press into their hard shadow (Motion springs;
+  // styles.css grows the shadow to match). Reduced motion keeps them still.
+  const entryMotion = {
+    whileHover: reduceMotion ? undefined : { x: -2, y: -2 },
+    whileTap: reduceMotion ? undefined : { x: 1, y: 1 },
+    transition: { type: "spring" as const, stiffness: 520, damping: 34, mass: 0.7 },
+  };
   return (
     <>
-      <section className="pixel-panel flex flex-col gap-4 bg-card p-4 min-[520px]:flex-row min-[520px]:items-center sm:gap-5 sm:p-5">
+      <section className="pixel-panel rise-in rise-in-1 flex flex-col gap-4 bg-card p-4 min-[520px]:flex-row min-[520px]:items-center sm:gap-5 sm:p-5">
         <div className="pixel-cat-frame pixel-panel shrink-0 self-start p-2">
           <PixelCat className="size-20 min-[520px]:size-24 sm:size-28" />
         </div>
         <div className="flex min-w-0 flex-col gap-2">
-          <span className="w-fit border-2 border-[var(--pixel-ink)] bg-[var(--pixel-eye)] px-1.5 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-[#20242a]">
+          <span className="hero-badge w-fit border-2 border-[var(--pixel-ink)] bg-[var(--pixel-eye)] px-1.5 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-[#20242a]">
             PIXEL COW CAT
           </span>
-          <h2 className="text-lg font-semibold text-balance sm:text-xl">粘贴节点，生成适配你设备的 sing-box 配置</h2>
+          <h2 className="hero-title text-lg font-semibold text-balance sm:text-xl">粘贴节点，生成适配你设备的 sing-box 配置</h2>
           <p className="max-w-prose text-xs/relaxed text-muted-foreground">
             DNS、IPv6 与分流按实测过的策略配好：国内直连不绕路，被墙域名不受污染，局域网照常可达。已有能用的配置时，也可以只换节点、其余原样保留。
           </p>
         </div>
       </section>
 
-      <section className="grid gap-2 sm:grid-cols-2" aria-label="两种开始方式">
-        <div className="pixel-panel flex flex-col gap-2 bg-card p-4">
+      <section className="rise-in rise-in-2 grid gap-2 sm:grid-cols-2" aria-label="两种开始方式">
+        <m.div {...entryMotion} className="pixel-panel entry-card border-beam flex flex-col gap-2 bg-card p-4">
           <h3 className="text-sm font-medium">从零生成</h3>
           <p className="flex-1 text-xs/relaxed text-muted-foreground">
             结果：一套全新的配置，DNS、分流、入站与模式全部按本工具策略生成；适合没有现成配置、或想换一套策略的时候。
@@ -1836,8 +1855,8 @@ function StartPage(props: {
               提取节点并重新生成
             </Button>
           </div>
-        </div>
-        <div className="pixel-panel flex flex-col gap-2 bg-card p-4">
+        </m.div>
+        <m.div {...entryMotion} className="pixel-panel entry-card flex flex-col gap-2 bg-card p-4">
           <h3 className="text-sm font-medium">已有配置，只换节点</h3>
           <p className="flex-1 text-xs/relaxed text-muted-foreground">
             结果：原配置的入站、证书、DNS、分流原样保留，只替换你选中的节点，下载成新文件；适合配置已经调好、只是节点过期的时候。
@@ -1848,10 +1867,10 @@ function StartPage(props: {
               只换节点
             </Button>
           </div>
-        </div>
+        </m.div>
       </section>
 
-      <section className="grid gap-2 sm:grid-cols-2" aria-label="特色">
+      <section className="rise-in rise-in-3 grid gap-2 sm:grid-cols-2" aria-label="特色">
         {FEATURES.map(({ icon: Icon, title, body }) => (
           <div key={title} className="pixel-panel flex gap-2.5 bg-card p-3">
             <Icon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
@@ -2652,7 +2671,10 @@ export default function App() {
     </DropdownMenu>
   );
 
+  // LazyMotion + domAnimation: only the animation features the entry cards and the remote
+  // wizard use, not the full Motion bundle (layout/drag features stay out of the page weight).
   return (
+    <LazyMotion features={domAnimation} strict>
     <div className="flex min-h-svh flex-col bg-background text-foreground lg:h-svh">
       <header className="pixel-header sticky top-0 z-30 shrink-0 bg-background/92 backdrop-blur supports-[backdrop-filter]:bg-background/82">
         <div className="mx-auto flex max-w-3xl flex-wrap lg:max-w-[1400px] items-center gap-x-3 gap-y-2 px-4 py-2.5">
@@ -3120,5 +3142,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </LazyMotion>
   );
 }
