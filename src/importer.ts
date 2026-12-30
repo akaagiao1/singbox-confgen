@@ -131,7 +131,7 @@ export function importNodeLines(text: string, existingOutbounds: Iterable<string
     throw new Error("这是一个网址，不是节点内容。本页面不联网：请粘贴节点协议行或分享链接");
   }
   if (/^(?:\{|---$|(?:proxies|proxy-groups|proxy-providers)\s*:)/i.test(content)) {
-    throw new Error("这看起来是完整配置文件，请改用「从配置或订阅新建」导入");
+    throw new Error("这看起来是完整配置文件，请改用「提取节点并重新生成」导入");
   }
   const hasSurgeLine = isSurgeProxies(content);
   const links = shareLinks(content, null);

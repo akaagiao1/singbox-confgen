@@ -70,6 +70,8 @@ export interface DnsRule {
 
 export interface Settings {
   platform: Platform;
+  /** Target sing-box kernel minor version; independent of platform. 1.14 flags 1.15-only fields. */
+  kernelVersion: "1.14" | "1.15";
   defaultMode: "GFWList" | "Non-CN" | "Global" | "Direct";
   remoteDns: {
     provider: RemoteDnsChoice;

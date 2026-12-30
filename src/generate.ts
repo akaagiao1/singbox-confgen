@@ -1,6 +1,9 @@
 import type { DnsRule, Profile, ProxyGroup, ProxyNode, RemoteDnsChoice, RemoteDnsProtocol, RemoteDnsProvider, RouteRule, Settings, Tailnet } from "./types";
 import { ENDPOINT_TYPES, NEEDS_SERVER, NODE_TYPES, SECRET_FIELDS } from "./templates";
 import { metaUrl, resolveRuleSet, type ResolvedRuleSet } from "./rule-sets";
+import { isLoopbackHost, parseHostPort, parseJsonc, portError, versionDiagnostics } from "./config-tools";
+
+export { jsonErrorOffset, parseJsonc, stripComments } from "./config-tools";
 
 type Json = Record<string, unknown>;
 
@@ -262,50 +265,6 @@ export function parseRuleList(text: string): { domains: DomainMatch; cidrs: stri
 
 /** "entry（reason）、…" for validation messages. */
 export const describeInvalid = (invalid: InvalidEntry[]) => invalid.map((x) => `${x.entry}（${x.reason}）`).join("、");
-
-/** JSON with `//` and `/* *\/` comments (outside strings). */
-export function parseJsonc(text: string): unknown {
-  return JSON.parse(stripComments(text));
-}
-
-/**
- * JSONC with comments blanked out. Comments become spaces (newlines kept), so offsets in a
- * JSON.parse error point at the same place in the original text.
- */
-export function stripComments(text: string): string {
-  let out = "";
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"') {
-      const start = i;
-      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
-      out += text.slice(start, i + 1);
-    } else if (c === "/" && (text[i + 1] === "/" || text[i + 1] === "*")) {
-      // A line comment ends before its newline, a block comment after its "*/"; unclosed ones run to the end.
-      const line = text[i + 1] === "/";
-      const found = line ? text.indexOf("\n", i) : text.indexOf("*/", i + 2);
-      const stop = found < 0 ? text.length : line ? found : found + 2;
-      out += text.slice(i, stop).replace(/[^\n]/g, " ");
-      i = stop - 1;
-    } else {
-      out += c;
-    }
-  }
-  return out;
-}
-
-/** Where a JSON.parse error happened, as an offset into the parsed text, when the engine says. */
-export function jsonErrorOffset(message: string, text: string): number | null {
-  const pos = /position (\d+)/.exec(message);
-  if (pos) return Math.min(Number(pos[1]), text.length);
-  const lc = /line (\d+) column (\d+)/.exec(message);
-  if (!lc) return null;
-  const lines = text.split("\n");
-  const line = Math.min(Number(lc[1]), lines.length) - 1;
-  let offset = 0;
-  for (let i = 0; i < line; i++) offset += lines[i].length + 1;
-  return Math.min(offset + Number(lc[2]) - 1, text.length);
-}
 
 /** The endpoint object a tailnet produces, or an error message. */
 export function tailnetEndpoint(t: Tailnet): { endpoint?: Json; hasExitNode?: boolean; error?: string } {
@@ -1030,6 +989,22 @@ function shadowsocks2022KeyError(o: Json): string | undefined {
 }
 export const RESERVED_TAGS = ["proxy", "auto", "direct", "local", "remote", "tun-in", "mixed-in"];
 
+/** Port fields anywhere in a node body that sing-box would refuse (e.g. server_port 70000). */
+function invalidPorts(v: unknown, path = ""): string[] {
+  if (Array.isArray(v)) return v.flatMap((x, i) => invalidPorts(x, `${path}[${i}]`));
+  if (!v || typeof v !== "object") return [];
+  return Object.entries(v as Json).flatMap(([k, x]) => {
+    const p = path ? `${path}.${k}` : k;
+    if ((k === "server_port" || k === "listen_port") && x !== undefined) {
+      // listen_port 0 means "pick a free port" in sing-box; server_port 0 is an SFM placeholder.
+      if (x === 0) return [];
+      const bad = portError(x, p);
+      return bad ? [bad] : [];
+    }
+    return invalidPorts(x, p);
+  });
+}
+
 const DURATION_RE = /^(?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|s|m|h|d))+$/;
 const isPositiveDuration = (v: string) => DURATION_RE.test(v) && /[1-9]/.test(v);
 
@@ -1087,6 +1062,7 @@ export function validate(profile: Profile): Issue[] {
     for (const path of emptySecretPaths(o)) warn(at, `${path} 为空，sing-box 可能无法加载`);
     const ssKeyError = shadowsocks2022KeyError(o);
     if (ssKeyError) err(at, ssKeyError);
+    for (const bad of invalidPorts(o)) err(at, bad);
     if (typeof o.detour === "string" && o.detour) {
       if (o.detour === "direct") err(at, "detour 不能是 direct：不写 detour 就是直连访问");
       else if (o.detour === n.tag) err(at, "detour 不能指向自己");
@@ -1238,7 +1214,37 @@ export function validate(profile: Profile): Issue[] {
   if (direct.invalid.length) err(ROUTING, `直连域名或 IP 格式不正确：${describeInvalid(direct.invalid)}`);
   const proxy = parseRuleList(s.proxyRules.join("\n"));
   if (proxy.invalid.length) err(ROUTING, `代理域名或 IP 格式不正确：${describeInvalid(proxy.invalid)}`);
-  if (s.clashController.trim() && !s.clashSecret) warn(SETTINGS, "Clash API 已开启但没有设置 secret");
+  if (s.clashController.trim()) {
+    // Address and port are validated separately so e.g. 127.0.0.1:70000 names the port.
+    const parsed = parseHostPort(s.clashController, "Clash API 监听地址");
+    if (!parsed.ok) err(SETTINGS, parsed.error);
+    else if (!s.clashSecret && !isLoopbackHost(parsed.value.host)) {
+      err(
+        SETTINGS,
+        `Clash API 监听在非回环地址 ${parsed.value.host || "（所有地址）"}:${parsed.value.port} 且没有设置 secret：同一网络里的任何设备都能控制代理，已禁止导出`,
+      );
+    } else if (!s.clashSecret) warn(SETTINGS, "Clash API 已开启但没有设置 secret");
+  }
+  // Kernel-version diagnostics: platform and kernel are independent choices; fields the
+  // chosen kernel cannot load are flagged here and left in the config, never silently removed.
+  if (s.kernelVersion === "1.14") {
+    const nodeObjects = profile.nodes.flatMap((n) => {
+      const { object, endpoint } = nodeObject(n);
+      return object ? [{ object, endpoint: !!endpoint }] : [];
+    });
+    const tailnetObjects = s.tailnets.flatMap((t) => {
+      const { endpoint } = tailnetEndpoint(t);
+      return endpoint ? [endpoint] : [];
+    });
+    const diagnostics = versionDiagnostics(
+      {
+        outbounds: nodeObjects.filter((x) => !x.endpoint).map((x) => x.object),
+        endpoints: [...tailnetObjects, ...nodeObjects.filter((x) => x.endpoint).map((x) => x.object)],
+      },
+      s.kernelVersion,
+    );
+    for (const d of diagnostics) warn(SETTINGS, `内核 1.14 不兼容：${d.where} 的 ${d.field}——${d.detail}（字段保留未删，请升级内核或改节点）`);
+  }
   if (s.mixedInbound.enabled) {
     const m = s.mixedInbound;
     if (!Number.isInteger(m.port) || m.port < 1 || m.port > 65535) err(SETTINGS, `mixed 入站端口必须是 1–65535 的整数（当前 ${m.port}）`);

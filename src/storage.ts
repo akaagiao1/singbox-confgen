@@ -51,6 +51,7 @@ function normalizeSettings(raw: Record<string, unknown>): Profile["settings"] {
   return {
     ...base,
     ...raw,
+    kernelVersion: raw.kernelVersion === "1.14" ? "1.14" : "1.15",
     remoteDns: { ...base.remoteDns, ...((raw.remoteDns as object) ?? {}) },
     mixedInbound: normalizeMixedInbound(raw.mixedInbound, base.mixedInbound),
     directDomains: raw.directDomains !== undefined ? stringArray(raw.directDomains) : base.directDomains,
@@ -149,12 +150,26 @@ export function loadStore(): Store {
   return defaultStore();
 }
 
-export function saveStore(store: Store): void {
+export interface SaveResult {
+  ok: boolean;
+  /** True when the browser refused the write for lack of space (quota), as opposed to blocked storage. */
+  quota: boolean;
+}
+
+/**
+ * Persist the store. Failure is reported, never swallowed: the caller must tell the user the
+ * changes are not saved (quota full, private mode, blocked storage) so they can download a
+ * backup instead of losing work on reload.
+ */
+export function saveStore(store: Store): SaveResult {
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify(store));
     localStorage.removeItem(LEGACY_KEY);
-  } catch {
-    // Ignore: private mode or blocked storage.
+    return { ok: true, quota: false };
+  } catch (e) {
+    const name = (e as { name?: string })?.name ?? "";
+    const quota = name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED" || (e as { code?: number })?.code === 22;
+    return { ok: false, quota };
   }
 }
 

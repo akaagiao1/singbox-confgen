@@ -12,6 +12,9 @@ import { copyText } from "./clipboard";
 import { POPULAR_RULE_SETS, RULE_SET_REPOS, canonicalSource, resolveRuleSet, ruleSetSourcePage, searchRuleSets } from "./rule-sets";
 import { RULE_SET_NAMES_DATE } from "./rule-set-names";
 import { ImportDialog, PasteNodesDialog } from "./import-dialog";
+import { ReplaceNodesDialog } from "./replace-dialog";
+import { RemoteWizardPanel } from "./remote-wizard-panel";
+import { exportBlockers, parseHostPort, portError, redactConfig, versionDiagnostics, type VersionIssue } from "./config-tools";
 import { PixelCat } from "./pixel-cat";
 import { changedLines, linePaths, type LineRange } from "./diff";
 import {
@@ -953,7 +956,7 @@ function ModeBehavior(props: { settings: Settings }) {
     <>
       经 <span className="font-mono">proxy</span> 向 {remote} 查询，
       {s.clientSubnet.trim() ? "带上设置里的 ECS 网段" : "不带 ECS，CDN 按代理服务器的位置就近分配"}
-      。只要 IPv4：出口始终是同一台服务器，风控严格的网站不会因出口变化反复要求验证；应用也不会因为选了 IPv6、而服务器没有 IPv6 而连不上。
+      。只要 IPv4，不会因为选了 IPv6、而服务器没有 IPv6 而连不上。代理流量、远程 DNS 和规则集下载共用 proxy 策略组，切换选择时一起换；用 auto 自动测速时出口会随测速结果变化，想固定出口就手动选一个节点。
     </>,
   ];
   const direct: [string, ReactNode] = [
@@ -1512,18 +1515,48 @@ const DNS_PROTOCOLS: { value: RemoteDnsProtocol; label: string }[] = [
   { value: "https", label: "DNS over HTTPS" },
 ];
 
-function SettingsCard(props: { settings: Settings; onChange: (patch: Partial<Settings>) => void }) {
+function SettingsCard(props: { settings: Settings; onChange: (patch: Partial<Settings>) => void; versionIssues: VersionIssue[] }) {
   const { settings: s } = props;
   const set = props.onChange;
   const platform = PLATFORMS.find((p) => p.value === s.platform);
   return (
     <>
-      <Panel title="平台">
-        <FormField label="目标平台" hint={platform?.note || undefined}>
-          {(id) => (
-            <SimpleSelect id={id} value={s.platform} options={PLATFORMS} onChange={(platform) => set({ platform })} className="sm:w-1/2" />
-          )}
-        </FormField>
+      <Panel title="平台与内核版本" description="平台决定入站与系统集成，内核版本决定哪些字段能用；两者独立选择，按目标设备实际装的版本选。">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormField label="目标平台" hint={platform?.note || undefined}>
+            {(id) => (
+              <SimpleSelect id={id} value={s.platform} options={PLATFORMS} onChange={(platform) => set({ platform })} />
+            )}
+          </FormField>
+          <FormField label="内核版本" hint="选 1.14 时，1.15 才有的字段会被标出来（保留不删，由你决定升级内核还是改节点）">
+            {(id) => (
+              <SimpleSelect
+                id={id}
+                value={s.kernelVersion}
+                options={[
+                  { value: "1.15" as const, label: "sing-box 1.15" },
+                  { value: "1.14" as const, label: "sing-box 1.14" },
+                ]}
+                onChange={(kernelVersion) => set({ kernelVersion })}
+              />
+            )}
+          </FormField>
+        </div>
+        {s.kernelVersion === "1.14" &&
+          (props.versionIssues.length ? (
+            <div className="rounded-md border border-amber-600/40 bg-amber-500/10 p-2.5 text-xs" role="note">
+              <p className="font-medium">版本诊断：{props.versionIssues.length} 处 1.14 内核不兼容（字段保留未删）</p>
+              <ul className="mt-1 list-disc pl-4">
+                {props.versionIssues.map((issue, i) => (
+                  <li key={i}>
+                    {issue.where} 的 <span className="font-mono">{issue.field}</span>：{issue.detail}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">版本诊断：当前配置没有 1.15 专属字段，1.14 内核可加载（静态检查结论，设备实测以真机为准）。</p>
+          ))}
       </Panel>
       <Panel title="入站" description="TUN 入站（tun-in）始终开启，本机流量经它进入 sing-box。">
         <ToggleRow
@@ -1535,7 +1568,10 @@ function SettingsCard(props: { settings: Settings; onChange: (patch: Partial<Set
         />
         {s.mixedInbound.enabled && (
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormField label="端口" hint="监听所有地址（::），局域网内可达">
+            <FormField
+              label="端口"
+              hint={portError(s.mixedInbound.port, "mixed 入站端口") ?? "监听所有地址（::），局域网内可达"}
+            >
               {(id) => (
                 <Input
                   id={id}
@@ -1626,9 +1662,19 @@ function SettingsCard(props: { settings: Settings; onChange: (patch: Partial<Set
           </FormField>
         </div>
       </Panel>
-      <Panel title="Clash API" description="供面板或脚本查看连接、切换节点和模式。">
+      <Panel
+        title="Clash API"
+        description="供面板或脚本查看连接、切换节点和模式。监听在非回环地址且没有 secret 时禁止导出；地址与端口分别校验，端口只能是 1–65535。"
+      >
         <div className="grid gap-4 sm:grid-cols-2">
-          <FormField label="监听地址" hint="留空则不开启">
+          <FormField
+            label="监听地址"
+            hint={
+              s.clashController.trim() && !parseHostPort(s.clashController, "Clash API 监听地址").ok
+                ? (parseHostPort(s.clashController, "Clash API 监听地址") as { error: string }).error
+                : "留空则不开启；推荐 127.0.0.1:9090，只在本机可达"
+            }
+          >
             {(id) => (
               <Input
                 id={id}
@@ -1698,8 +1744,8 @@ const FEATURES: { icon: typeof Split; title: string; body: string }[] = [
   },
   {
     icon: Network,
-    title: "出口不漂移",
-    body: "走代理只用 IPv4，始终从同一台服务器出去：不触发风控验证，也没有 IPv6 的“假连通”。",
+    title: "共用一个策略组",
+    body: "代理流量、远程 DNS 与规则集下载共用 proxy 策略组，切换节点一起切换；走代理只用 IPv4，没有 IPv6 的“假连通”。",
   },
   {
     icon: Zap,
@@ -1719,7 +1765,7 @@ const FEATURES: { icon: typeof Split; title: string; body: string }[] = [
   {
     icon: ShieldCheck,
     title: "不上传，经得起检查",
-    body: "页面禁止发出任何网络请求，数据只存在本地；配置在三个平台上用官方 sing-box check 检查过。",
+    body: "页面禁止发出任何网络请求；但配置（含节点密钥）会保存在这个浏览器的 localStorage 里——不联网不等于浏览器不留密钥，公共电脑上别用，用完请清除本地数据。",
   },
 ];
 
@@ -1753,6 +1799,7 @@ function StartPage(props: {
   onGo: (tab: Tab) => void;
   onPasteNodes: () => void;
   onImport: () => void;
+  onReplace: () => void;
   onDownload: () => void;
 }) {
   const { settings: s } = props;
@@ -1766,11 +1813,41 @@ function StartPage(props: {
           <span className="w-fit border-2 border-[var(--pixel-ink)] bg-[var(--pixel-eye)] px-1.5 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-[#20242a]">
             PIXEL COW CAT
           </span>
-          <h2 className="text-lg font-semibold text-balance sm:text-xl">填入节点，DNS、IPv6 与分流按最佳实践配好</h2>
+          <h2 className="text-lg font-semibold text-balance sm:text-xl">粘贴节点，生成适配你设备的 sing-box 配置</h2>
           <p className="max-w-prose text-xs/relaxed text-muted-foreground">
-            一份 sing-box 配置用着别扭，问题多半不在节点，而在看不见的地方：国内网站被解析到海外、被墙的域名拿到污染的地址、一开全局就连不上家里的
-            NAS、IPv6 悄悄绕开了代理。这些坑都在日常使用中实测过，并给出了对策，最后做成了这张表单。
+            DNS、IPv6 与分流按实测过的策略配好：国内直连不绕路，被墙域名不受污染，局域网照常可达。已有能用的配置时，也可以只换节点、其余原样保留。
           </p>
+        </div>
+      </section>
+
+      <section className="grid gap-2 sm:grid-cols-2" aria-label="两种开始方式">
+        <div className="pixel-panel flex flex-col gap-2 bg-card p-4">
+          <h3 className="text-sm font-medium">从零生成</h3>
+          <p className="flex-1 text-xs/relaxed text-muted-foreground">
+            结果：一套全新的配置，DNS、分流、入站与模式全部按本工具策略生成；适合没有现成配置、或想换一套策略的时候。
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            <Button size="sm" onClick={props.onPasteNodes}>
+              <ClipboardPaste />
+              粘贴节点
+            </Button>
+            <Button variant="outline" size="sm" onClick={props.onImport}>
+              <FileUp />
+              提取节点并重新生成
+            </Button>
+          </div>
+        </div>
+        <div className="pixel-panel flex flex-col gap-2 bg-card p-4">
+          <h3 className="text-sm font-medium">已有配置，只换节点</h3>
+          <p className="flex-1 text-xs/relaxed text-muted-foreground">
+            结果：原配置的入站、证书、DNS、分流原样保留，只替换你选中的节点，下载成新文件；适合配置已经调好、只是节点过期的时候。
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            <Button size="sm" onClick={props.onReplace}>
+              <RefreshCw />
+              只换节点
+            </Button>
+          </div>
         </div>
       </section>
 
@@ -1804,12 +1881,12 @@ function StartPage(props: {
                 </Button>
                 <Button variant="ghost" size="sm" onClick={props.onImport}>
                   <FileUp />
-                  从配置或订阅新建
+                  提取节点并重新生成
                 </Button>
               </>
             }
           >
-            从协议模板添加、直接粘贴 Surge 协议或分享链接，或导入 sing-box、Clash 配置和机场订阅。导入配置时会带上节点、代理组和 Tailscale，DNS 和分流按这里的策略重写。
+            从协议模板添加、直接粘贴 Surge 协议或分享链接，或从 sing-box、Clash 配置和机场订阅提取节点。提取时只带节点、代理组和 Tailscale，DNS、分流、入站与模式按这里的策略重新生成，导入前会按实际文件列出影响。
             {!props.nodesReady && "现在还是示例节点。"}
           </Step>
           <Step
@@ -1854,8 +1931,9 @@ function StartPage(props: {
               </Button>
             }
           >
-            检查结果：{props.status}。导入 SFM、SFI、SFA，或交给命令行 <span className="font-mono">sing-box run -c config.json</span>（1.14
-            及以上）。最后一件事：把浏览器的“安全 DNS”保持“自动”或关掉，否则它会绕开这一切。
+            检查结果：{props.status}。导入 SFM、SFI、SFA，或交给命令行 <span className="font-mono">sing-box run -c config.json</span>
+            （内核版本在「设置」里选 1.14 或 1.15，按目标设备实际装的选；选 1.14 时，1.15 专属字段会被标出来）。
+            最后一件事：把浏览器的“安全 DNS”保持“自动”或关掉，否则它会绕开这一切。
           </Step>
         </ol>
       </Panel>
@@ -2108,7 +2186,11 @@ export default function App() {
     });
   };
 
-  useEffect(() => saveStore(store), [store]);
+  const [saveFailed, setSaveFailed] = useState<null | { quota: boolean }>(null);
+  useEffect(() => {
+    const result = saveStore(store);
+    setSaveFailed(result.ok ? null : { quota: result.quota });
+  }, [store]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), toast.undo ? 6000 : 2000);
@@ -2128,6 +2210,10 @@ export default function App() {
   }, [scrollTo, tab, expanded]);
 
   const issues = useMemo(() => validate(profile), [profile]);
+  const versionIssues = useMemo(
+    () => versionDiagnostics(generateConfig(profile), profile.settings.kernelVersion),
+    [profile],
+  );
   const configText = useMemo(() => JSON.stringify(generateConfig(profile), null, 2), [profile]);
   const configLines = useMemo(() => configText.split("\n"), [configText]);
   const previewLines = useMemo(() => configLines.map(highlightJson), [configLines]);
@@ -2291,6 +2377,7 @@ export default function App() {
   );
 
   const [importing, setImporting] = useState(false);
+  const [replacing, setReplacing] = useState(false);
   const [pastingNodes, setPastingNodes] = useState(false);
   const appendNodes = (fitted: FittedImport, _notes: string[]) => {
     setProfile((p) => ({
@@ -2431,16 +2518,44 @@ export default function App() {
     () => `${configLines.length} 行 · ${(new TextEncoder().encode(configText).length / 1024).toFixed(1)} KB`,
     [configLines.length, configText],
   );
-  /** Errors mean sing-box will likely refuse the file: say so before it leaves the page. */
-  const confirmExport = async (verb: string) =>
-    !errors.length ||
-    (await dialogs.confirm(`配置里还有 ${errors.length} 个错误，仍然${verb}？`, {
-      message: `sing-box 可能无法加载这份配置：\n${errors.map((i) => `· ${i.message}`).join("\n")}`,
-      confirmLabel: `仍然${verb}`,
-    }));
+  /**
+   * Safe export gate. Some states are refused outright (Clash API beyond loopback without a
+   * secret, invalid listen ports); other errors mean sing-box will likely refuse the file,
+   * so say so before it leaves the page and let the user decide.
+   */
+  const confirmExport = async (verb: string) => {
+    const blockers = exportBlockers({
+      clashController: profile.settings.clashController,
+      clashSecret: profile.settings.clashSecret,
+      mixedEnabled: profile.settings.mixedInbound.enabled,
+      mixedPort: profile.settings.mixedInbound.port,
+    });
+    if (blockers.length) {
+      await dialogs.alert(`已禁止${verb}`, blockers.join("\n"));
+      return false;
+    }
+    return (
+      !errors.length ||
+      (await dialogs.confirm(`配置里还有 ${errors.length} 个错误，仍然${verb}？`, {
+        message: `sing-box 可能无法加载这份配置：\n${errors.map((i) => `· ${i.message}`).join("\n")}`,
+        confirmLabel: `仍然${verb}`,
+      }))
+    );
+  };
   const copyConfig = async () => {
-    if (!(await confirmExport("复制"))) return;
-    notify((await copyText(configText)) ? "已复制到剪贴板" : "复制失败，请手动选择");
+    if (!(await confirmExport("复制完整配置"))) return;
+    notify((await copyText(configText)) ? "已复制完整配置（含密钥），请勿发到公开渠道" : "复制失败，请手动选择");
+  };
+  const copyRedacted = async () => {
+    const text = JSON.stringify(redactConfig(generateConfig(profile)), null, 2);
+    notify((await copyText(text)) ? "已复制脱敏配置（密钥已遮蔽，不能直接运行）" : "复制失败，请手动选择");
+  };
+  /** Remote-management merged config: same export gate, its own filename. */
+  const downloadRemoteMerged = async (text: string) => {
+    if (!(await confirmExport("下载"))) return false;
+    download("config-windows-remote.json", text);
+    notify("已下载 config-windows-remote.json（含密钥）");
+    return true;
   };
   const downloadConfig = async () => {
     if (await confirmExport("下载")) download("config.json", configText);
@@ -2496,7 +2611,10 @@ export default function App() {
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => setImporting(true)}>
-          <FileUp />从配置或订阅新建…
+          <FileUp />提取节点并重新生成…
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => setReplacing(true)}>
+          <RefreshCw />已有配置，只换节点…
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
@@ -2593,9 +2711,13 @@ export default function App() {
               <Eye />
               预览
             </Button>
-            <Button variant="outline" size="sm" onClick={copyConfig}>
+            <Button variant="outline" size="sm" onClick={copyRedacted} title="密钥遮蔽后复制，适合贴出来求助；不能直接运行">
               <Copy />
-              复制
+              脱敏复制
+            </Button>
+            <Button variant="outline" size="sm" onClick={copyConfig} title="完整配置含节点密钥与 Clash secret，请勿发到公开渠道">
+              <Copy />
+              复制完整配置
             </Button>
             <Button size="sm" onClick={downloadConfig}>
               <Download />
@@ -2604,7 +2726,24 @@ export default function App() {
           </div>
         </div>
       </header>
+      {saveFailed && (
+        <div className="shrink-0 border-b border-destructive/40 bg-destructive/10" role="alert">
+          <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 text-sm lg:max-w-[1400px]">
+            <span className="flex items-center gap-2">
+              <TriangleAlert className="size-4 shrink-0 text-destructive" aria-hidden />
+              {saveFailed.quota
+                ? "未保存：浏览器本地存储配额不足，刚才的修改没有存下来，刷新就会丢。请立即下载备份，并删掉不用的配置腾空间。"
+                : "未保存：浏览器拒绝了本地存储（无痕模式或存储被禁用），刚才的修改没有存下来，刷新就会丢。请立即下载备份。"}
+            </span>
+            <Button size="sm" className="ml-auto" onClick={downloadConfig}>
+              <Download />
+              下载备份 config.json
+            </Button>
+          </div>
+        </div>
+      )}
       <ImportDialog open={importing} onOpenChange={setImporting} onImport={importConfig} />
+      <ReplaceNodesDialog open={replacing} onOpenChange={setReplacing} />
       <PasteNodesDialog
         open={pastingNodes}
         onOpenChange={setPastingNodes}
@@ -2653,17 +2792,18 @@ export default function App() {
                 }}
                 onPasteNodes={() => setPastingNodes(true)}
                 onImport={() => setImporting(true)}
+                onReplace={() => setReplacing(true)}
                 onDownload={downloadConfig}
               />
             )}
 
             {tab === "nodes" && (
               <>
-                <Intro>每个节点是一段 sing-box 出站配置，可以按协议模板新加、直接粘贴 Surge 协议行或分享链接追加到当前配置，也可以从现有的 sing-box、Clash 配置或订阅新建一套。拖动左侧手柄调整顺序，客户端里按此顺序显示。</Intro>
+                <Intro>每个节点是一段 sing-box 出站配置，可以按协议模板新加、直接粘贴 Surge 协议行或分享链接追加到当前配置，也可以从现有的 sing-box、Clash 配置或订阅提取节点并重新生成一套。拖动左侧手柄调整顺序，客户端里按此顺序显示。</Intro>
                 <ListHead title="节点" count={profile.nodes.length}>
                   <Button variant="ghost" onClick={() => setImporting(true)}>
                     <FileUp />
-                    从配置或订阅新建
+                    提取节点并重新生成
                   </Button>
                   <Button variant="outline" onClick={() => setPastingNodes(true)}>
                     <ClipboardPaste />
@@ -2845,13 +2985,22 @@ export default function App() {
                     onRemove={() => removeTailnet(i)}
                   />
                 ))}
+                <RemoteWizardPanel
+                  platform={profile.settings.platform}
+                  kernelVersion={profile.settings.kernelVersion}
+                  tailnetTags={tailnets.map((t) => t.tag)}
+                  clashController={profile.settings.clashController}
+                  clashSecretSet={!!profile.settings.clashSecret}
+                  getConfig={() => generateConfig(profile)}
+                  onDownloadMerged={downloadRemoteMerged}
+                />
               </>
             )}
 
-            {tab === "settings" && <SettingsCard settings={profile.settings} onChange={setSettings} />}
+            {tab === "settings" && <SettingsCard settings={profile.settings} onChange={setSettings} versionIssues={versionIssues} />}
             {tab !== "start" && (
               <p className="mt-6 text-center text-xs text-muted-foreground">
-                纯前端运行，配置只保存在这个浏览器里，不会上传。生成的配置适用于 sing-box 1.14 及以上。
+                纯前端运行，不会上传；但配置（含节点密钥）保存在这个浏览器的 localStorage 里，不联网不等于浏览器不留密钥，公共电脑请勿使用。目标内核版本在「设置」里选。
               </p>
             )}
           </section>
@@ -2929,9 +3078,13 @@ export default function App() {
             <SheetTitle className="font-mono">config.json</SheetTitle>
             <SheetDescription>{configStats}</SheetDescription>
             <div className="flex items-center gap-1.5 pt-1">
+              <Button variant="outline" size="sm" onClick={copyRedacted}>
+                <Copy />
+                脱敏复制
+              </Button>
               <Button variant="outline" size="sm" onClick={copyConfig}>
                 <Copy />
-                复制
+                复制完整配置（含密钥）
               </Button>
               <Button size="sm" onClick={downloadConfig}>
                 <Download />

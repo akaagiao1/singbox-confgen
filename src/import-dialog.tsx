@@ -1,5 +1,7 @@
 // Dialogs for bringing nodes in:
-// - ImportDialog: start a new profile from a sing-box/Clash config, subscription content, or URL.
+// - ImportDialog: extract nodes from a sing-box/Clash config, subscription content, or URL and
+//   regenerate a new profile around them. The impact on the actual file (dropped inbounds,
+//   certificate providers, reset secrets/mode) is listed before anything is imported.
 // - PasteNodesDialog: paste Surge proxy protocol lines or share links right in the Nodes tab to
 //   append converted nodes (and any Tailscale endpoints) into the active profile.
 // The page makes no network requests, so subscription URLs only generate a local curl command.
@@ -17,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { copyText } from "./clipboard";
 import { fitImport, importConfig, importNodeLines, type FittedImport, type ImportResult } from "./importer";
 import { curlCommand } from "./subscription";
+import { analyzeImportImpact } from "./config-tools";
 
 type Mode = "file" | "paste" | "url";
 
@@ -42,6 +45,8 @@ export function ImportDialog(props: {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [dragging, setDragging] = useState(false);
+  /** Parsed and waiting for the user to confirm the impact list; nothing is imported yet. */
+  const [pending, setPending] = useState<{ result: ImportResult; name: string; source: string; content: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const sub = mode === "url" ? httpUrl(url) : null;
   const subName = sub ? sub.hostname : "";
@@ -53,19 +58,42 @@ export function ImportDialog(props: {
     setText("");
     setError("");
     setCopied(false);
+    setPending(null);
   };
+  // First step only parses and shows what regeneration would do to this actual file;
+  // the import happens when the user confirms the impact list.
   const run = (content: string, name: string, source: string) => {
     let result: ImportResult;
     try {
       result = importConfig(content);
     } catch (e) {
       setError((e as Error).message);
+      setPending(null);
       return;
     }
+    setError("");
+    setPending({ result, name, source, content });
+  };
+  const confirmPending = () => {
+    if (!pending) return;
+    const { result, name, source } = pending;
     props.onOpenChange(false);
     reset();
     props.onImport(result, name, source);
   };
+  const impact = useMemo(() => {
+    if (pending) return analyzeImportImpact(pending.content, pending.result);
+    if (mode === "file" || !text.trim()) return null;
+    // Count from the importer's actual result when it parses; the impact list then
+    // cannot promise nodes the importer would drop.
+    let actual: ImportResult | undefined;
+    try {
+      actual = importConfig(text);
+    } catch {
+      actual = undefined;
+    }
+    return analyzeImportImpact(text, actual);
+  }, [pending, mode, text]);
   const runFile = async (f: File) => {
     try {
       run(await f.text(), f.name.replace(/\.[^.]*$/, "") || subName || "导入的配置", `从「${f.name}」`);
@@ -83,6 +111,7 @@ export function ImportDialog(props: {
         onChange={(e) => {
           setText(e.target.value);
           setError("");
+          setPending(null);
         }}
         rows={6}
         placeholder={"粘贴 sing-box JSON、Clash YAML、Surge 协议行、分享链接或 base64…"}
@@ -106,12 +135,13 @@ export function ImportDialog(props: {
           className="flex min-w-0 flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (mode !== "file" && text.trim()) run(text, subName || "导入的订阅", sub ? `从 ${sub.hostname} 的订阅` : "从粘贴的内容");
+            if (pending && (mode === "file" || pending.content === text)) confirmPending();
+            else if (mode !== "file" && text.trim()) run(text, subName || "导入的订阅", sub ? `从 ${sub.hostname} 的订阅` : "从粘贴的内容");
           }}
         >
           <DialogHeader>
-            <DialogTitle>从配置或订阅新建</DialogTitle>
-            <DialogDescription>导入节点和代理组，新建一套配置；当前配置不受影响。</DialogDescription>
+            <DialogTitle>提取节点并重新生成</DialogTitle>
+            <DialogDescription>只提取节点和代理组，DNS、分流、入站与模式按本工具策略重新生成一套新配置；当前配置不受影响。想原样保留已有配置、只换节点，请用「已有配置，只换节点」。</DialogDescription>
           </DialogHeader>
 
           <Tabs
@@ -119,6 +149,7 @@ export function ImportDialog(props: {
             onValueChange={(v) => {
               setMode(v as Mode);
               setError("");
+              setPending(null);
             }}
           >
             <TabsList className="w-full">
@@ -227,6 +258,22 @@ export function ImportDialog(props: {
             </>
           )}
 
+
+          {impact && (
+            <div className="flex flex-col gap-2 rounded-md border border-amber-600/40 bg-amber-500/10 p-3 text-xs" role="note" aria-label="导入影响">
+              <p className="font-medium">导入前确认：重新生成对这份内容的影响</p>
+              <ul className="flex flex-col gap-1.5">
+                {impact.lines.map((line) => (
+                  <li key={line.label} className="flex gap-2">
+                    <span className="w-24 shrink-0 font-medium">{line.label}</span>
+                    <span className="text-muted-foreground">{line.detail}</span>
+                  </li>
+                ))}
+              </ul>
+              {!pending && <p className="text-muted-foreground">点「查看影响」后确认无误，再点「确认提取并重新生成」。</p>}
+            </div>
+          )}
+
           {error && <p className="-mt-2 text-xs text-destructive">{error}</p>}
 
           <DialogFooter className={mode === "url" ? "sm:justify-between" : undefined}>
@@ -238,11 +285,13 @@ export function ImportDialog(props: {
             )}
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
               <DialogClose render={<Button type="button" variant="ghost" />}>取消</DialogClose>
-              {mode !== "file" && (
+              {pending ? (
+                <Button type="submit">确认提取并重新生成</Button>
+              ) : mode !== "file" ? (
                 <Button type="submit" disabled={!text.trim()}>
-                  导入
+                  查看影响
                 </Button>
-              )}
+              ) : null}
             </div>
           </DialogFooter>
         </form>

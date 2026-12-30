@@ -31,6 +31,7 @@ export function randomSecret(): string {
 
 export const defaultSettings = (): Settings => ({
   platform: "apple",
+  kernelVersion: "1.15",
   defaultMode: "GFWList",
   remoteDns: { provider: "google", protocol: "tls", custom: CUSTOM_DNS_TEMPLATE },
   clientSubnet: "",
