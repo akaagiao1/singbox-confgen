@@ -7,12 +7,17 @@ on:
 permissions:
   contents: read
 
-env:
-  SING_BOX_VERSION: 1.14.3
+# Verification is layered, and the layers are named separately in the checks list so a green
+# run says exactly what was proven:
+#   1. 静态检查 (static): TypeScript types, unit tests, production build.
+#   2. Schema 检查: generated samples against the official JSON schemas (1.14.9 / 1.15.0-beta.6).
+#   3. 官方 check: official sing-box binaries run `sing-box check` on the samples, per version.
+#   4. 设备实测 (on-device): NOT done by CI — real hardware behaviour is verified manually and
+#      claimed nowhere in these checks.
 
 jobs:
   test:
-    name: Tests, types and build
+    name: "静态检查 + Schema 检查 (types, unit tests, build)"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,17 +26,24 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
-      - run: npm run build
+      - name: "Schema 检查: samples vs official schemas 1.14.9 / 1.15.0-beta.6"
+        run: npx vitest run test/schema.test.ts
+      - name: "静态检查: unit tests (incl. import impact, replace-nodes, port, version diagnostics)"
+        run: npm test
+      - name: "静态检查: types and production build"
+        run: npm run build
 
   sing-box-check:
-    name: sing-box check (${{ matrix.os }})
+    name: "官方 check: sing-box ${{ matrix.sing-box }} (${{ matrix.os }})"
     needs: test
     strategy:
       fail-fast: false
       matrix:
         # Linux also covers the auto_redirect config; Windows and macOS cover platform-specific init.
+        # 1.14.3 is the oldest supported kernel; 1.15.0-beta.7 is the newest verified one and
+        # additionally runs the 1.15-only samples. Neither says anything about on-device behaviour.
         os: [ubuntu-latest, macos-latest, windows-latest]
+        sing-box: ["1.14.3", "1.15.0-beta.7"]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -46,11 +58,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: npm ci
-      - name: Download sing-box ${{ env.SING_BOX_VERSION }} (checksum verified)
+      - name: Download official sing-box ${{ matrix.sing-box }} (checksum verified)
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: echo "SING_BOX=$(python scripts/fetch-sing-box.py "$SING_BOX_VERSION" "$RUNNER_TEMP/sing-box")" >> "$GITHUB_ENV"
-      - run: npm run check:singbox
+        run: echo "SING_BOX=$(python scripts/fetch-sing-box.py "${{ matrix.sing-box }}" "$RUNNER_TEMP/sing-box")" >> "$GITHUB_ENV"
+      - name: "官方 check: sing-box ${{ matrix.sing-box }} check on generated samples"
+        run: npm run check:singbox
 
   # Deploys are Cloudflare's: Workers Builds (connected to this repo in the Cloudflare dashboard)
   # deploys main to production and every other branch as a Preview. A version tag, once tests and
