@@ -228,8 +228,8 @@ function ItemCard(props: {
       id={`item-${props.id}`}
       ref={props.rowRef}
       className={cn(
-        "pixel-panel bg-card text-card-foreground transition-shadow",
-        props.dragging && "relative z-10 shadow-[6px_6px_0_var(--pixel-shadow)]",
+        "workspace-panel bg-card text-card-foreground transition-shadow",
+        props.dragging && "relative z-10 shadow-lg",
       )}
     >
       <div className={cn("flex items-center gap-1 pr-2", props.handle && "pl-1")}>
@@ -245,7 +245,7 @@ function ItemCard(props: {
         >
           <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform", props.expanded && "rotate-90")} aria-hidden />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-[13px] font-medium">{props.title}</span>
+            <span className="truncate text-sm font-semibold">{props.title}</span>
             <span className="truncate text-xs text-muted-foreground">{props.meta}</span>
           </span>
           {props.badges && <span className="hidden shrink-0 items-center gap-1 sm:flex">{props.badges}</span>}
@@ -253,7 +253,7 @@ function ItemCard(props: {
         </button>
         <div className="flex shrink-0 items-center">{props.actions}</div>
       </div>
-      {props.expanded && <div className="flex flex-col gap-4 border-t px-4 py-4">{props.children}</div>}
+      {props.expanded && <div className="flex flex-col gap-5 border-t px-4 py-5">{props.children}</div>}
     </article>
   );
 }
@@ -893,7 +893,7 @@ function Intro(props: { children: ReactNode }) {
 /** How many there are, beside a tab or list title: the same pill in both places. */
 function Count(props: { n: number; className?: string }) {
   return (
-    <span className={cn("rounded-[2px] border border-border bg-accent px-1.5 text-[11px] leading-4 font-normal text-muted-foreground tabular-nums", props.className)}>
+    <span className={cn("rounded-full bg-muted px-1.5 text-[11px] leading-4 font-normal text-muted-foreground tabular-nums", props.className)}>
       <NumberFlow
         value={props.n}
         transformTiming={{ duration: 450, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }}
@@ -908,7 +908,7 @@ function Count(props: { n: number; className?: string }) {
 function ListHead(props: { title: ReactNode; count: number; children: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-      <h2 className="inline-flex items-center gap-1.5 text-xs font-medium">
+      <h2 className="inline-flex items-center gap-1.5 text-sm font-semibold">
         {props.title}
         <Count n={props.count} />
       </h2>
@@ -918,16 +918,16 @@ function ListHead(props: { title: ReactNode; count: number; children: ReactNode 
 }
 
 function Empty(props: { children: ReactNode }) {
-  return <p className="rounded-[2px] border-2 border-dashed border-input bg-card/70 px-4 py-8 text-center text-xs text-muted-foreground">{props.children}</p>;
+  return <p className="rounded-lg border border-dashed border-input bg-card/70 px-4 py-8 text-center text-xs text-muted-foreground">{props.children}</p>;
 }
 
 /** A plain settings panel. */
 function Panel(props: { title?: ReactNode; description?: ReactNode; children: ReactNode }) {
   return (
-    <section className="pixel-panel flex flex-col gap-4 bg-card p-4 text-card-foreground">
+    <section className="workspace-panel flex flex-col gap-5 bg-card p-4 text-card-foreground sm:p-5">
       {(props.title || props.description) && (
         <header className="flex flex-col gap-0.5">
-          {props.title && <h2 className="text-sm font-medium">{props.title}</h2>}
+          {props.title && <h2 className="text-base font-semibold tracking-tight">{props.title}</h2>}
           {props.description && <p className="text-xs/relaxed text-muted-foreground">{props.description}</p>}
         </header>
       )}
@@ -1815,24 +1815,21 @@ function StartPage(props: {
 }) {
   const { settings: s } = props;
   const reduceMotion = useReducedMotion();
-  // Entry cards lift toward the cursor and press into their hard shadow (Motion springs;
-  // styles.css grows the shadow to match). Reduced motion keeps them still.
+  // Entry cards move subtly; reduced motion keeps them still.
   const entryMotion = {
-    whileHover: reduceMotion ? undefined : { x: -2, y: -2 },
-    whileTap: reduceMotion ? undefined : { x: 1, y: 1 },
+    whileHover: reduceMotion ? undefined : { y: -2 },
+    whileTap: reduceMotion ? undefined : { scale: 0.995 },
     transition: { type: "spring" as const, stiffness: 520, damping: 34, mass: 0.7 },
   };
   return (
     <>
-      <section className="pixel-panel rise-in rise-in-1 flex flex-col gap-4 bg-card p-4 min-[520px]:flex-row min-[520px]:items-center sm:gap-5 sm:p-5">
-        <div className="pixel-cat-frame pixel-panel shrink-0 self-start p-2">
-          <PixelCat className="size-20 min-[520px]:size-24 sm:size-28" />
+      <section className="workspace-panel workspace-hero rise-in rise-in-1 flex flex-col gap-4 p-5 sm:p-6">
+        <div className="flex items-center gap-2">
+          <span className="flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-1 text-[11px] font-semibold text-accent-foreground"><ShieldCheck className="size-3.5" aria-hidden />本地生成 · 不上传</span>
+          <span className="text-[11px] font-medium text-muted-foreground">sing-box 1.14 / 1.15</span>
         </div>
         <div className="flex min-w-0 flex-col gap-2">
-          <span className="hero-badge w-fit border-2 border-[var(--pixel-ink)] bg-[var(--pixel-eye)] px-1.5 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-[#20242a]">
-            PIXEL COW CAT
-          </span>
-          <h2 className="hero-title text-lg font-semibold text-balance sm:text-xl">粘贴节点，生成适配你设备的 sing-box 配置</h2>
+          <h2 className="text-xl font-semibold tracking-tight text-balance sm:text-[24px] sm:leading-8">粘贴节点，生成适配你设备的 sing-box 配置</h2>
           <p className="max-w-prose text-xs/relaxed text-muted-foreground">
             DNS、IPv6 与分流按实测过的策略配好：国内直连不绕路，被墙域名不受污染，局域网照常可达。已有能用的配置时，也可以只换节点、其余原样保留。
           </p>
@@ -1840,8 +1837,9 @@ function StartPage(props: {
       </section>
 
       <section className="rise-in rise-in-2 grid gap-2 sm:grid-cols-2" aria-label="两种开始方式">
-        <m.div {...entryMotion} className="pixel-panel entry-card border-beam flex flex-col gap-2 bg-card p-4">
-          <h3 className="text-sm font-medium">从零生成</h3>
+        <m.div {...entryMotion} className="workspace-panel entry-card flex flex-col gap-3 bg-card p-4 sm:p-5">
+          <span className="entry-icon"><Plus aria-hidden className="size-5" /></span>
+          <h3 className="text-base font-semibold">从零生成</h3>
           <p className="flex-1 text-xs/relaxed text-muted-foreground">
             结果：一套全新的配置，DNS、分流、入站与模式全部按本工具策略生成；适合没有现成配置、或想换一套策略的时候。
           </p>
@@ -1856,8 +1854,9 @@ function StartPage(props: {
             </Button>
           </div>
         </m.div>
-        <m.div {...entryMotion} className="pixel-panel entry-card flex flex-col gap-2 bg-card p-4">
-          <h3 className="text-sm font-medium">已有配置，只换节点</h3>
+        <m.div {...entryMotion} className="workspace-panel entry-card flex flex-col gap-3 bg-card p-4 sm:p-5">
+          <span className="entry-icon"><RefreshCw aria-hidden className="size-5" /></span>
+          <h3 className="text-base font-semibold">已有配置，只换节点</h3>
           <p className="flex-1 text-xs/relaxed text-muted-foreground">
             结果：原配置的入站、证书、DNS、分流原样保留，只替换你选中的节点，下载成新文件；适合配置已经调好、只是节点过期的时候。
           </p>
@@ -1872,10 +1871,10 @@ function StartPage(props: {
 
       <section className="rise-in rise-in-3 grid gap-2 sm:grid-cols-2" aria-label="特色">
         {FEATURES.map(({ icon: Icon, title, body }) => (
-          <div key={title} className="pixel-panel flex gap-2.5 bg-card p-3">
+          <div key={title} className="workspace-panel flex gap-3 bg-card p-4">
             <Icon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
             <div className="flex flex-col gap-0.5">
-              <h3 className="text-xs font-medium">{title}</h3>
+              <h3 className="text-sm font-semibold">{title}</h3>
               <p className="text-xs/relaxed text-muted-foreground">{body}</p>
             </div>
           </div>
@@ -2027,14 +2026,27 @@ function SkillPanel() {
 }
 
 type Tab = "start" | "nodes" | "groups" | "routing" | "tailscale" | "settings";
-const TABS: { id: Tab; label: string }[] = [
-  { id: "start", label: "开始" },
-  { id: "nodes", label: "节点" },
-  { id: "groups", label: "代理组" },
-  { id: "routing", label: "分流" },
-  { id: "tailscale", label: "Tailscale" },
-  { id: "settings", label: "设置" },
-];
+const TABS = [
+  { id: "start", label: "开始", icon: Zap },
+  { id: "nodes", label: "节点", icon: Cable },
+  { id: "groups", label: "代理组", icon: Network },
+  { id: "routing", label: "分流", icon: Split },
+  { id: "tailscale", label: "Tailscale", icon: Waypoints },
+  { id: "settings", label: "设置", icon: FolderCog },
+] satisfies { id: Tab; label: string; icon: typeof Zap }[];
+
+/** Keep keyboard navigation aligned with the responsive nav's visual axis. */
+function useWorkspaceOrientation(): "horizontal" | "vertical" {
+  const [wide, setWide] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 1150px)").matches);
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 1150px)");
+    const update = () => setWide(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return wide ? "vertical" : "horizontal";
+}
 const TAB_KEY = "singbox-gen:tab";
 
 function loadTab(): Tab {
@@ -2159,6 +2171,7 @@ function highlightJson(text: string): ReactNode[] {
 }
 
 export default function App() {
+  const orientation = useWorkspaceOrientation();
   const [store, setStore] = useState<Store>(loadStore);
   const [dialogs, dialogView] = useDialogs();
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
@@ -2675,14 +2688,14 @@ export default function App() {
   // wizard use, not the full Motion bundle (layout/drag features stay out of the page weight).
   return (
     <LazyMotion features={domAnimation} strict>
-    <div className="flex min-h-svh flex-col bg-background text-foreground lg:h-svh">
-      <header className="pixel-header sticky top-0 z-30 shrink-0 bg-background/92 backdrop-blur supports-[backdrop-filter]:bg-background/82">
-        <div className="mx-auto flex max-w-3xl flex-wrap lg:max-w-[1400px] items-center gap-x-3 gap-y-2 px-4 py-2.5">
-          <div className="flex w-full min-w-0 items-center gap-1.5 sm:w-auto sm:flex-1">
-            <PixelCat className="size-8 shrink-0" />
-            <h1 className="min-w-0 truncate text-sm font-semibold">
-              sing-box <span className="hidden min-[400px]:inline">配置</span>生成器
-              <span className="ml-2 hidden font-normal text-muted-foreground md:inline">DNS、IPv6 与分流的最佳实践</span>
+    <div className="workspace-shell flex min-h-svh flex-col bg-background text-foreground lg:h-svh">
+      <header className="workspace-header sticky top-0 z-30 shrink-0 bg-card">
+        <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 lg:max-w-[1720px] lg:px-6">
+          <div className="workspace-brand-row flex w-full min-w-0 items-center gap-2 sm:w-auto sm:flex-1">
+            <span className="brand-mark"><PixelCat className="size-7 shrink-0" /></span>
+            <h1 className="min-w-0 truncate text-base font-semibold tracking-tight" aria-label="sing-box 配置生成器">
+              sing-box <span className="hidden min-[1150px]:inline">配置生成器</span>
+              <span className="ml-2 hidden text-xs font-normal tracking-normal text-muted-foreground min-[1500px]:inline">DNS、IPv6 与分流的最佳实践</span>
             </h1>
             <a
               href={REPO_URL}
@@ -2710,7 +2723,7 @@ export default function App() {
               items={store.profiles.map((p) => ({ value: p.id, label: p.name }))}
               onValueChange={(v) => v && setStore((s) => ({ ...s, activeId: v as string }))}
             >
-              <SelectTrigger className="w-24 min-[400px]:w-32 sm:w-40" aria-label="当前配置">
+              <SelectTrigger className="workspace-profile-select w-24 min-[400px]:w-32 sm:w-40" aria-label="当前配置">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -2724,7 +2737,7 @@ export default function App() {
             {manageMenu}
           </div>
           <Separator orientation="vertical" className="hidden h-6 sm:block" />
-          <div className="flex w-full items-center gap-1.5 sm:w-auto">
+          <div className="workspace-toolbar flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
             <Button variant="ghost" size="sm" className={`mr-auto status-pill ${statusTone}`} onClick={() => setShowIssues(true)} aria-label={`检查结果：${statusText}`}>
               <StatusIcon />
               {statusText}
@@ -2750,7 +2763,7 @@ export default function App() {
       </header>
       {saveFailed && (
         <div className="shrink-0 border-b border-destructive/40 bg-destructive/10" role="alert">
-          <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 text-sm lg:max-w-[1400px]">
+          <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 text-sm lg:max-w-[1720px]">
             <span className="flex items-center gap-2">
               <TriangleAlert className="size-4 shrink-0 text-destructive" aria-hidden />
               {saveFailed.quota
@@ -2777,15 +2790,17 @@ export default function App() {
       {/* Settings on the left; on wide screens the page itself doesn't scroll: the settings column
           scrolls on its own (so its scrollbar sits next to it, not beyond the preview) and the
           generated config fills the right column. */}
-      <main className="mx-auto grid w-full max-w-3xl items-start gap-6 px-4 pt-1 lg:min-h-0 lg:flex-1 lg:max-w-[1400px] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-stretch">
-        <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-w-0 gap-4 lg:min-h-0">
-          <div className="-mx-4 overflow-x-auto border-b px-4 [scrollbar-width:none] lg:mx-0 lg:px-0">
-            <TabsList variant="line" className="h-10" aria-label="设置分类">
+      <main className="workspace-main mx-auto grid w-full max-w-3xl items-start gap-4 px-4 pt-4 lg:min-h-0 lg:flex-1 lg:max-w-[1720px] lg:items-stretch lg:px-6">
+        <Tabs value={tab} orientation={orientation} onValueChange={(v) => setTab(v as Tab)} className="workspace-tabs min-w-0 lg:min-h-0">
+          <nav className="workspace-nav" aria-label="配置工作台导航">
+            <span className="workspace-nav-kicker">配置工作台</span>
+            <TabsList variant="default" className="workspace-nav-list" aria-label="设置分类">
               {TABS.map((t) => {
                 const state = tabState(t.id);
                 return (
-                  <TabsTrigger key={t.id} value={t.id} className="px-2 text-[13px] sm:px-2.5">
-                    {t.label}
+                  <TabsTrigger key={t.id} value={t.id} className="workspace-nav-item">
+                    <t.icon aria-hidden className="size-4" />
+                    <span className="workspace-nav-label">{t.label}</span>
                     {counts[t.id] !== undefined && (
                       <Count n={counts[t.id]!} className="hidden min-[420px]:inline" />
                     )}
@@ -2794,11 +2809,12 @@ export default function App() {
                 );
               })}
             </TabsList>
-          </div>
+            <div className="workspace-nav-foot"><ShieldCheck className="size-4 shrink-0" aria-hidden /><span>本地运行<br/><span className="text-muted-foreground">配置不上传</span></span></div>
+          </nav>
 
           {/* A scroll container clips what is drawn outside its children: the 1px rings around cards and
               panels, and focus rings. The negative margin plus padding leaves room for them. */}
-          <section ref={settingsPane} className="flex min-w-0 flex-col gap-3 pb-16 lg:-mx-1 lg:-mt-1 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:px-1 lg:pt-1 lg:pr-3 lg:pb-8" aria-label={TABS.find((t) => t.id === tab)?.label}>
+          <section ref={settingsPane} className="workspace-editor flex min-w-0 flex-col gap-4 pb-16 lg:min-h-0 lg:overflow-y-auto lg:pb-8" aria-label={TABS.find((t) => t.id === tab)?.label}>
             {sectionIssues(tab).length > 0 && <IssueList issues={sectionIssues(tab)} />}
 
             {tab === "start" && (
@@ -3028,9 +3044,9 @@ export default function App() {
           </section>
         </Tabs>
 
-        <aside className="pixel-panel hidden min-w-0 flex-col overflow-hidden bg-card lg:my-3 lg:flex lg:min-h-0" aria-label="生成的配置">
-          <div className="flex items-center justify-between gap-3 border-b bg-card py-1 pr-1 pl-3">
-            <span className="font-mono text-xs font-medium">config.json</span>
+        <aside className="workspace-panel workspace-preview hidden min-w-0 flex-col overflow-hidden bg-card lg:mb-4 lg:flex lg:min-h-0" aria-label="生成的配置">
+          <div className="preview-header flex flex-wrap items-center justify-between gap-2 border-b bg-card px-4 py-3">
+            <div className="flex min-w-0 flex-col gap-0.5"><span className="text-sm font-semibold">实时配置</span><span className="font-mono text-[11px] text-muted-foreground">config.json</span></div>
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
               {configStats}
               {changeNav}
@@ -3099,7 +3115,7 @@ export default function App() {
           <SheetHeader className="border-b">
             <SheetTitle className="font-mono">config.json</SheetTitle>
             <SheetDescription>{configStats}</SheetDescription>
-            <div className="flex items-center gap-1.5 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
               <Button variant="outline" size="sm" onClick={copyRedacted}>
                 <Copy />
                 脱敏复制

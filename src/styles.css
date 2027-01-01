@@ -17,11 +17,11 @@
   .code {
     margin: 0;
     padding: 14px;
-    background: color-mix(in oklab, var(--muted) 45%, var(--card));
+    background: var(--card);
     color: var(--foreground);
     font-family: var(--font-mono);
     font-size: 12px;
-    line-height: 1.5;
+    line-height: 1.65;
     white-space: pre;
   }
   .code:focus-visible {
@@ -45,7 +45,7 @@
   .dot {
     width: 6px;
     height: 6px;
-    border-radius: 0;
+    border-radius: 50%;
   }
   .dot.error {
     background: var(--destructive);
@@ -70,10 +70,11 @@
     bottom: 24px;
     transform: translateX(-50%);
     z-index: 60;
-    padding: 8px 16px;
-    border: 2px solid var(--pixel-ink);
-    border-radius: 2px;
-    box-shadow: 4px 4px 0 var(--pixel-shadow);
+    padding: 12px 16px;
+    max-width: calc(100vw - 32px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--workspace-float-shadow);
     background: var(--foreground);
     color: var(--background);
     font-size: 13px;
@@ -81,7 +82,7 @@
 
   /* Cards jumped to from the checks panel stay clear of the sticky header, and flash once. */
   [id^="item-"] {
-    scroll-margin-top: 112px;
+    scroll-margin-top: 156px;
   }
   /* On wide screens the settings column scrolls by itself, under no sticky header. */
   @media (min-width: 1024px) {
@@ -128,454 +129,279 @@
   }
 }
 
-/* Pixel cow-cat theme: a faint pixel grid, square corners, hard offset shadows and the cat's
-   yellow-green / pink accents. Interaction and layout stay exactly as they were. */
-@layer base {
-  body {
-    background-image:
-      linear-gradient(var(--pixel-grid) 1px, transparent 1px),
-      linear-gradient(90deg, var(--pixel-grid) 1px, transparent 1px);
-    background-size: 24px 24px;
-  }
-  ::selection {
-    background: var(--pixel-nose);
-    color: #20242a;
-  }
-  .pixel-header {
-    border-bottom: 2px solid var(--pixel-ink);
-    box-shadow: 0 4px 0 var(--pixel-eye);
-  }
-  .pixel-panel {
-    border: 2px solid var(--pixel-ink);
-    border-radius: 2px;
-    box-shadow: 4px 4px 0 var(--pixel-shadow);
-  }
-  .pixel-cat-frame {
-    background:
-      linear-gradient(45deg, var(--pixel-grid) 25%, transparent 25%),
-      linear-gradient(-45deg, var(--pixel-grid) 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, var(--pixel-grid) 75%),
-      linear-gradient(-45deg, transparent 75%, var(--pixel-grid) 75%),
-      var(--card);
-    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
-    background-size: 16px 16px;
-  }
-  [data-slot="card"],
-  [data-slot="popover-content"],
-  [data-slot="dropdown-menu-content"],
-  [data-slot="select-content"],
-  [data-slot="dialog-content"],
-  [data-slot="alert-dialog-content"] {
-    border: 2px solid var(--pixel-ink);
-    border-radius: 2px;
-    box-shadow: 4px 4px 0 var(--pixel-shadow);
-  }
-  [data-slot="button"][data-variant="default"],
-  [data-slot="button"][data-variant="outline"],
-  [data-slot="button"][data-variant="secondary"] {
-    border: 2px solid var(--pixel-ink);
-    border-radius: 2px;
-    box-shadow: 2px 2px 0 var(--pixel-shadow);
-  }
-  [data-slot="button"][data-variant="default"]:active,
-  [data-slot="button"][data-variant="outline"]:active,
-  [data-slot="button"][data-variant="secondary"]:active {
-    transform: translate(2px, 2px);
-    box-shadow: 0 0 0 var(--pixel-shadow);
-  }
-  [data-slot="input"],
-  [data-slot="textarea"],
-  [data-slot="select-trigger"] {
-    border-width: 2px;
-    border-radius: 2px;
-    background: var(--card);
-  }
-  [data-slot="tabs-trigger"] {
-    border-radius: 2px;
-  }
-  [data-slot="tabs-trigger"][data-active] {
-    box-shadow: inset 0 -3px 0 var(--pixel-eye);
-  }
-  [data-slot="badge"] {
-    border-radius: 2px;
-  }
-  .code {
-    background:
-      linear-gradient(var(--pixel-grid) 1px, transparent 1px),
-      linear-gradient(90deg, var(--pixel-grid) 1px, transparent 1px),
-      color-mix(in oklab, var(--muted) 45%, var(--card));
-    background-size: 24px 24px;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    [data-slot="button"] {
-      transition: none;
-    }
-  }
-}
-
-/* Motion layer: techniques from the eight UI-motion libraries the owner keeps, adapted to the
-   pixel cow-cat theme (square corners and hard shadows stay; nothing turns into a rounded glass
-   card). Bézier Easing supplies the shared curves below, Liquid Glass the frosted sticky header /
-   overlays / popups, Animate UI the switch and choice-card springs, React Bits the one-off title
-   sheen, Magic UI the single border beam. Motion (the package) drives the entry cards and the
-   remote-wizard expand in App.tsx / remote-wizard-panel.tsx; NumberFlow rolls the count pills.
-   dnd kit is deliberately not used: drag-sort.tsx already does FLIP reordering with keyboard
-   support and edge scrolling, and swapping it would risk the generated order for no gain.
-   Unlayered on purpose: Tailwind utilities live in a layer, so these rules must sit outside one
-   to retime the transitions those utilities set. */
+/* Workspace chrome: compact, opaque surfaces and restrained hierarchy. */
 :root {
-  /* One rhythm for the whole page: fast feedback, standard moves, slow entrances. */
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  /* Slight overshoot, for things that pop into place (switch thumb, radio dot, dialogs). */
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  /* The curve drag-sort.tsx already slides rows with; kept as the shared snap curve. */
-  --ease-snap: cubic-bezier(0.2, 0, 0, 1);
-  --dur-fast: 120ms;
-  --dur: 200ms;
-  --dur-slow: 320ms;
-  --glass-highlight: rgb(255 255 255 / 0.55);
-}
-.dark {
-  --glass-highlight: rgb(255 255 255 / 0.14);
+  --ease-workspace: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Buttons, tabs and toggles answer at the same speed, on the same curve. The pixel press
-   (translate into the hard shadow) is in the theme layer above; this only retimes it. */
-[data-slot="button"],
-[data-slot="tabs-trigger"],
-[data-slot="toggle"],
-[data-slot="toggle-group-item"] {
-  transition-duration: var(--dur-fast);
-  transition-timing-function: var(--ease-out);
-}
-[data-slot="tabs-trigger"]::after {
-  transition: opacity var(--dur) var(--ease-out);
+::selection { background: var(--accent); color: var(--accent-foreground); }
+
+.workspace-header {
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--workspace-shadow);
 }
 
-/* Animate UI switch: the thumb springs across with a slight overshoot and stretches while
-   pressed, like a physical toggle being pushed. Tailwind moves it with the `translate`
-   property, so `scale` is free for the stretch. */
-[data-slot="switch"] {
-  transition:
-    background-color var(--dur) var(--ease-out),
-    border-color var(--dur) var(--ease-out),
-    box-shadow var(--dur) var(--ease-out);
-}
-[data-slot="switch-thumb"] {
-  transition:
-    translate 280ms var(--ease-spring),
-    scale var(--dur-fast) var(--ease-out),
-    background-color var(--dur) var(--ease-out);
-}
-[data-slot="switch"]:active [data-slot="switch-thumb"] {
-  scale: 1.3 1;
-}
-[data-slot="switch"][data-checked]:active [data-slot="switch-thumb"] {
-  transform-origin: right center;
-}
-[data-slot="switch"][data-unchecked]:active [data-slot="switch-thumb"] {
-  transform-origin: left center;
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f3f5f8;
 }
 
-/* Choice cards (default mode): the selected card settles in and its radio dot pops. */
-.choice-card {
-  transition:
-    border-color var(--dur) var(--ease-out),
-    background-color var(--dur) var(--ease-out),
-    translate var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur) var(--ease-out);
-}
-.choice-card:active {
-  translate: 1px 1px;
-}
-.choice-dot {
-  animation: choice-pop 280ms var(--ease-spring);
-}
-@keyframes choice-pop {
-  from {
-    scale: 0.2;
-  }
-  to {
-    scale: 1;
-  }
+.workspace-panel {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--workspace-shadow);
 }
 
-/* Liquid Glass, pixel edition: frosted translucency plus a top highlight edge, over the
-   existing 2px ink border and hard shadow. Only where backdrop-filter exists; elsewhere the
-   opaque theme colours from the utilities stay. */
-@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  .pixel-header {
-    background: color-mix(in oklab, var(--background) 74%, transparent);
-    -webkit-backdrop-filter: blur(14px) saturate(1.6);
-    backdrop-filter: blur(14px) saturate(1.6);
-    box-shadow:
-      inset 0 1px 0 var(--glass-highlight),
-      0 4px 0 var(--pixel-eye);
-  }
-  [data-slot="dialog-overlay"],
-  [data-slot="alert-dialog-overlay"],
-  [data-slot="sheet-overlay"] {
-    background: rgb(20 22 26 / 0.38);
-    -webkit-backdrop-filter: blur(6px) saturate(1.3);
-    backdrop-filter: blur(6px) saturate(1.3);
-  }
-  [data-slot="popover-content"],
-  [data-slot="dropdown-menu-content"],
-  [data-slot="select-content"],
-  [data-slot="dialog-content"],
-  [data-slot="alert-dialog-content"] {
-    background: color-mix(in oklab, var(--popover) 90%, transparent);
-    -webkit-backdrop-filter: blur(12px) saturate(1.5);
-    backdrop-filter: blur(12px) saturate(1.5);
-    box-shadow:
-      inset 0 1px 0 var(--glass-highlight),
-      4px 4px 0 var(--pixel-shadow);
-  }
-  .toast {
-    background: color-mix(in oklab, var(--foreground) 88%, transparent);
-    -webkit-backdrop-filter: blur(12px) saturate(1.5);
-    backdrop-filter: blur(12px) saturate(1.5);
-    box-shadow:
-      inset 0 1px 0 var(--glass-highlight),
-      4px 4px 0 var(--pixel-shadow);
-  }
+.workspace-hero {
+  background: var(--card);
+  border-color: color-mix(in srgb, var(--primary) 20%, var(--border));
 }
 
-/* Dialogs and popups enter on the spring curve and leave faster than they came. Base UI owns
-   mounting, so this retimes its tw-animate-css keyframes instead of replacing them. */
-[data-slot="dialog-content"][data-open],
-[data-slot="alert-dialog-content"][data-open],
-[data-slot="popover-content"][data-open],
-[data-slot="dropdown-menu-content"][data-open],
-[data-slot="select-content"][data-open] {
-  animation-duration: 220ms;
-  animation-timing-function: var(--ease-spring);
-}
-[data-slot="dialog-content"][data-closed],
-[data-slot="alert-dialog-content"][data-closed],
-[data-slot="popover-content"][data-closed],
-[data-slot="dropdown-menu-content"][data-closed],
-[data-slot="select-content"][data-closed] {
-  animation-duration: 140ms;
-  animation-timing-function: var(--ease-in-out);
-}
-[data-slot="dialog-overlay"][data-open],
-[data-slot="alert-dialog-overlay"][data-open] {
-  animation-duration: var(--dur);
-  animation-timing-function: var(--ease-out);
-}
-[data-slot="sheet-content"] {
-  transition-timing-function: var(--ease-out);
-}
-[data-slot="sheet-overlay"] {
-  transition-timing-function: var(--ease-out);
+.entry-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-foreground);
 }
 
-/* The toast rises into place instead of appearing. It is centred with translateX(-50%) in the
-   theme layer, so the keyframes carry that offset through. */
-.toast {
-  animation: toast-in var(--dur-slow) var(--ease-spring);
-}
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 12px);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
-}
-
-/* Entry cards lift toward the cursor and press into their shadow; Motion (the package) moves
-   them, this grows and shrinks the hard shadow to match. Hover only where hover exists. */
 .entry-card {
-  transition: box-shadow var(--dur) var(--ease-out);
+  transition: border-color 180ms var(--ease-workspace), box-shadow 180ms var(--ease-workspace);
 }
 @media (hover: hover) {
   .entry-card:hover {
-    box-shadow: 7px 7px 0 var(--pixel-shadow);
-  }
-}
-.entry-card:active {
-  box-shadow: 2px 2px 0 var(--pixel-shadow);
-}
-
-/* Magic UI border beam, one place only: a light runs around the "从零生成" card's border while
-   it is hovered or holds focus. Idle, it costs nothing and draws no attention. */
-@property --beam-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-.border-beam {
-  position: relative;
-}
-.border-beam::after {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  padding: 2px;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity var(--dur) var(--ease-out);
-  background: conic-gradient(
-    from var(--beam-angle),
-    transparent 0deg,
-    var(--pixel-eye) 40deg,
-    var(--pixel-nose) 80deg,
-    transparent 130deg
-  );
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
-}
-@media (hover: hover) {
-  .border-beam:hover::after {
-    opacity: 1;
-    animation: beam-run 2.4s linear infinite;
-  }
-}
-.border-beam:focus-within::after {
-  opacity: 1;
-  animation: beam-run 2.4s linear infinite;
-}
-@keyframes beam-run {
-  to {
-    --beam-angle: 360deg;
+    border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+    box-shadow: var(--workspace-float-shadow);
   }
 }
 
-/* React Bits, kept quiet: the hero title gets one sheen sweep on load, ink to eye-green and
-   back to ink, then stays plain text. The badge answers hover with the same sweep. */
-.hero-title {
-  background: linear-gradient(
-    100deg,
-    var(--foreground) 42%,
-    var(--ring) 50%,
-    var(--foreground) 58%
-  );
-  background-size: 240% 100%;
-  background-position: 115% 0;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: title-sheen 1.4s var(--ease-out) 150ms backwards;
+.workspace-nav {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 4px 0;
 }
-@keyframes title-sheen {
-  from {
-    background-position: 115% 0;
+.workspace-nav-kicker, .workspace-nav-foot { display: none; }
+.workspace-nav .workspace-nav-list {
+  width: max-content;
+  height: auto;
+  display: flex;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  padding: 4px;
+}
+.workspace-nav .workspace-nav-item {
+  flex: 0 0 auto;
+  gap: 7px;
+  height: 38px;
+  padding: 0 11px;
+  font-size: 13px;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+}
+.workspace-nav .workspace-nav-item:hover { color: var(--foreground); background: var(--muted); }
+.workspace-nav .workspace-nav-item[data-active] {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-foreground);
+  font-weight: 600;
+}
+.workspace-nav .workspace-nav-item::after { display: none; }
+.workspace-nav-label { flex: 1; text-align: left; }
+.workspace-editor { min-width: 0; min-height: 0; }
+.workspace-editor > p:first-child { font-size: 13px; line-height: 1.65; }
+.preview-header { flex-shrink: 0; }
+.workspace-preview { min-width: 0; }
+.workspace-preview .code {
+  color: var(--foreground);
+  scrollbar-width: thin;
+  font-variant-numeric: tabular-nums;
+}
+.workspace-preview .code [data-line] { padding-block: 1px; }
+
+@media (min-width: 1024px) {
+  .workspace-main {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   }
-  to {
-    background-position: -15% 0;
+  .workspace-tabs {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
   }
-}
-.hero-badge {
-  position: relative;
-  overflow: hidden;
-}
-.hero-badge::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(100deg, transparent 35%, rgb(255 255 255 / 0.65) 50%, transparent 65%);
-  translate: -120% 0;
-  transition: translate 600ms var(--ease-out);
-  pointer-events: none;
-}
-@media (hover: hover) {
-  .hero-badge:hover::after {
-    translate: 120% 0;
+  .workspace-editor {
+    flex: 1;
+    padding: 2px 3px 32px 2px;
+    scrollbar-width: thin;
   }
 }
 
-/* First-screen panels rise in sequence on load. CSS only, so the prerendered page animates
-   the same with or without JavaScript and always ends visible. */
-.rise-in {
-  animation: rise-in var(--dur-slow) var(--ease-out) backwards;
-}
-.rise-in-1 {
-  animation-delay: 40ms;
-}
-.rise-in-2 {
-  animation-delay: 110ms;
-}
-.rise-in-3 {
-  animation-delay: 180ms;
-}
-@keyframes rise-in {
-  from {
-    opacity: 0;
-    translate: 0 10px;
+@media (min-width: 1024px) and (max-width: 1149px) {
+  .workspace-nav { overflow: visible; }
+  .workspace-nav .workspace-nav-list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
   }
-  to {
-    opacity: 1;
-    translate: 0 0;
-  }
+  .workspace-nav .workspace-nav-item { justify-content: flex-start; min-width: 0; }
 }
 
-/* Reduced motion: every animation above collapses to an instant state change. Motion and
-   NumberFlow check the same preference in JavaScript. */
-@media (prefers-reduced-motion: reduce) {
-  .toast,
-  .flash,
-  .choice-dot,
-  .hero-title,
-  .rise-in {
-    animation: none;
+@media (min-width: 1150px) {
+  .workspace-main { grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); }
+  .workspace-tabs {
+    display: grid;
+    grid-template-columns: minmax(144px, 165px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 18px;
+    min-height: 0;
   }
-  .hero-title {
-    background: none;
+  .workspace-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 8px 10px;
+    margin-bottom: 16px;
+    background: var(--sidebar);
+    border: 1px solid var(--sidebar-border);
+    border-radius: 12px;
+    box-shadow: var(--workspace-shadow);
+  }
+  .workspace-nav-kicker {
+    display: block;
+    padding: 0 9px;
+    color: var(--muted-foreground);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .05em;
+  }
+  .workspace-nav .workspace-nav-list {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+  }
+  .workspace-nav .workspace-nav-item {
+    width: 100%;
+    min-width: 0;
+    height: 42px;
+    padding: 0 9px;
+    justify-content: flex-start;
+  }
+  .workspace-nav-foot {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 8px;
+    border-top: 1px solid var(--border);
+    font-size: 11px;
+    line-height: 1.6;
     color: var(--foreground);
   }
-  .border-beam::after {
-    display: none;
+  .workspace-nav-foot svg { color: var(--primary); }
+}
+@media (max-width: 639px) {
+  .workspace-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.32fr) minmax(0, .8fr);
+    gap: 6px;
   }
-  .hero-badge::after {
-    display: none;
+  .workspace-toolbar .status-pill { grid-column: span 2; justify-content: flex-start; }
+  .workspace-toolbar > [data-slot="button"] { min-width: 0; padding-inline: 5px; }
+  .workspace-nav { overflow: visible; }
+  .workspace-nav .workspace-nav-list {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px;
   }
-  [data-slot="button"],
-  [data-slot="tabs-trigger"],
-  [data-slot="toggle"],
-  [data-slot="toggle-group-item"],
-  [data-slot="switch"],
-  [data-slot="switch-thumb"],
-  .choice-card,
-  .entry-card {
-    transition: none;
+  .workspace-nav .workspace-nav-item {
+    min-width: 0;
+    min-height: 38px;
+    gap: 5px;
+    padding-inline: 7px;
+    justify-content: flex-start;
   }
-  [data-slot="switch"]:active [data-slot="switch-thumb"] {
-    scale: none;
-  }
-  .choice-card:active {
-    translate: none;
-  }
-  [data-slot="dialog-content"],
-  [data-slot="alert-dialog-content"],
-  [data-slot="popover-content"],
-  [data-slot="dropdown-menu-content"],
-  [data-slot="select-content"],
-  [data-slot="dialog-overlay"],
-  [data-slot="alert-dialog-overlay"] {
-    animation-duration: 1ms;
-  }
+  .workspace-nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .workspace-panel { border-radius: 10px; }
 }
 
-/* Forced colours (Windows high contrast): the sheen gradient would hide the title text. */
-@media (forced-colors: active) {
-  .hero-title {
-    background: none;
-    color: CanvasText;
-    animation: none;
-  }
-  .border-beam::after,
-  .hero-badge::after {
-    display: none;
+@media (max-width: 359px) {
+  .workspace-brand-row { gap: 4px; }
+  .workspace-brand-row .brand-mark { width: 30px; height: 30px; }
+  .workspace-brand-row .brand-mark svg { width: 23px; height: 23px; }
+  .workspace-brand-row h1 { font-size: 14px; }
+  .workspace-brand-row .workspace-profile-select { width: 72px; }
+  .workspace-nav .workspace-nav-item > svg { display: none; }
+}
+
+/* Shared controls. Keep their native focus styles, ARIA state and click targets. */
+[data-slot="button"], [data-slot="tabs-trigger"], [data-slot="toggle"], [data-slot="toggle-group-item"] {
+  transition-duration: 140ms;
+  transition-timing-function: var(--ease-workspace);
+}
+[data-slot="button"][data-size="default"], [data-slot="button"][data-size="sm"] {
+  min-height: 32px;
+  gap: 6px;
+  border-radius: 7px;
+}
+[data-slot="button"][data-variant="default"] {
+  box-shadow: 0 1px 2px rgb(20 45 100 / .12);
+}
+[data-slot="button"][data-variant="outline"] { background: var(--card); }
+[data-slot="button"][data-variant="outline"]:not(:disabled):hover { background: var(--muted); }
+[data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"] {
+  min-height: 36px;
+  background: var(--card);
+}
+[data-slot="input"][aria-invalid="true"], [data-slot="textarea"][aria-invalid="true"] {
+  border-color: var(--destructive);
+}
+[data-slot="field-label"] { font-weight: 600; }
+[data-slot="field-description"] { line-height: 1.55; }
+[data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="select-content"],
+[data-slot="dialog-content"], [data-slot="alert-dialog-content"] {
+  border: 1px solid var(--border);
+  box-shadow: var(--workspace-float-shadow);
+}
+[data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"] {
+  background: rgb(11 18 30 / .42);
+}
+[data-slot="switch-thumb"] { transition: translate 200ms var(--ease-workspace), background-color 140ms; }
+.choice-card { transition: border-color 160ms var(--ease-workspace), background-color 160ms var(--ease-workspace); }
+.choice-dot { animation: choice-pop 220ms var(--ease-workspace); }
+@keyframes choice-pop { from { scale: .4; } to { scale: 1; } }
+
+.toast { animation: toast-in 200ms var(--ease-workspace); }
+@keyframes toast-in {
+  from { opacity: 0; transform: translate(-50%, 8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+.rise-in { animation: rise-in 240ms var(--ease-workspace) backwards; }
+.rise-in-2 { animation-delay: 60ms; }
+.rise-in-3 { animation-delay: 110ms; }
+@keyframes rise-in { from { opacity: 0; translate: 0 5px; } to { opacity: 1; translate: 0 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .toast, .flash, .choice-dot, .rise-in { animation: none; }
+  [data-slot="button"], [data-slot="tabs-trigger"], [data-slot="switch"],
+  [data-slot="switch-thumb"], .choice-card, .entry-card { transition: none; }
+  [data-slot="dialog-content"], [data-slot="alert-dialog-content"],
+  [data-slot="popover-content"], [data-slot="dropdown-menu-content"],
+  [data-slot="select-content"], [data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"] {
+    animation-duration: 1ms;
   }
 }

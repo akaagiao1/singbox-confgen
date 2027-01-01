@@ -95,7 +95,7 @@ export function RemoteWizardPanel(props: {
   const windows = props.platform === "windows";
 
   return (
-    <section className="pixel-panel flex flex-col gap-4 bg-card p-4 text-card-foreground" aria-label="Windows 远程管理向导">
+    <section className="workspace-panel flex flex-col gap-4 bg-card p-4 text-card-foreground" aria-label="Windows 远程管理向导">
       <header className="flex flex-col gap-0.5">
         <h2 className="flex flex-wrap items-center gap-2 text-sm font-medium">
           允许其他设备管理本机
